@@ -1,7 +1,7 @@
 {
   "name": "slack-drafts-mobile",
   "description": "Your Slack drafts on your phone: a pinned Slack Drafts Artifact in the Claude app (the default), or a small page on your own Vercel account, that /write-slack-message drafts sync to, with Copy for Slack (links and code intact), Sent and delete.",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "author": {
     "name": "Bernardo Rubin",
     "url": "https://github.com/bernardorubin"

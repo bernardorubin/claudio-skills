@@ -311,6 +311,27 @@ test("artifact: a session that can't list Artifacts keeps the drafts on the Mac 
   expect(store.get('nudged')).toBe(undefined)
 })
 
+test('artifact: the pinned page is found when the listing labels its type, and an unpinned one comes second', ARTIFACT, async ($, on) => {
+  const clock = mock.clock(on)
+  memStore(on)
+  const OTHER = 'https://claude.ai/artifact/Unpinned1'
+  const { tools } = setup(on, {
+    files: () => [{ name: NAME, mtimeMs: 100 }],
+    tool: i => ({
+      text:
+        i.tool === 'Artifact'
+          ? listing(
+              `- (mine, web page, not a Doc) Slack Drafts ${DASH} ${OTHER} ${DASH} updated 2026-11-30`,
+              `- (mine, web page, not a Doc, pinned) Slack Drafts ${DASH} ${PAGE} ${DASH} updated 2026-11-16`,
+            )
+          : 'ok',
+    }),
+  })
+  await $.session.start(SESSION)
+  await clock.advance(3_000)
+  expect(dbCalls(tools).map(t => t.url)).toEqual([PAGE])
+})
+
 test('artifact: a page that no longer opens is looked up again, and the drafts go to the one found', ARTIFACT, async ($, on) => {
   const clock = mock.clock(on)
   memStore(on)
