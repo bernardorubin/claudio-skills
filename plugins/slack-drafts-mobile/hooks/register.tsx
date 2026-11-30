@@ -192,7 +192,8 @@ const LIST_MS = 5 * 60_000
 const BATCH = 50
 
 // One listing line per page: "- (mine, pinned) Slack Drafts <dash> <url> <dash> updated <date>"
-const LISTED = /^- \(mine(, pinned)?\) Slack Drafts \S (https:\/\/claude\.ai\/\S*artifact\/[\w-]+)/gm
+// The row's labels vary by Artifact tool version: "(mine, pinned)" or "(mine, web page, not a Doc, pinned)".
+const LISTED = /^- \(mine([^)]*)\) Slack Drafts \S (https:\/\/claude\.ai\/\S*artifact\/[\w-]+)/gm
 
 // The account's own Slack Drafts pages, pinned first; null when this session can't list them
 // (no Artifact tools, as on an account with Artifacts off, a refused call, or a tool error).
@@ -200,7 +201,7 @@ const LISTED = /^- \(mine(, pinned)?\) Slack Drafts \S (https:\/\/claude\.ai\/\S
 const listPages = async ($: EngineInterface): Promise<string[] | null> => {
   const r = await $.tool.call({ tool: 'Artifact', action: 'list', scope: 'mine', limit: 200 }).catch(() => null)
   if (r === null || r.deny !== undefined || r.isError) return null
-  const found = [...(r.text ?? '').matchAll(LISTED)].map(m => ({ url: m[2] ?? '', pinned: m[1] !== undefined }))
+  const found = [...(r.text ?? '').matchAll(LISTED)].map(m => ({ url: m[2] ?? '', pinned: /\bpinned\b/.test(m[1] ?? '') }))
   return [...found.filter(f => f.pinned), ...found.filter(f => !f.pinned)].map(f => f.url)
 }
 
