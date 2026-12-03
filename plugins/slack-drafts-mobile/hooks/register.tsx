@@ -293,8 +293,10 @@ const makePageOnce = async ($: EngineInterface, s: Sync): Promise<Page | null> =
     if (!(await claim())) return null
   }
   try {
-    // another session may have made one since this one listed
-    const made = (await listPages($))?.find(p => !p.deleted)
+    // another session may have made one since this one listed; a listing that fails now makes nothing
+    const pages = await listPages($)
+    if (pages === null) return null
+    const made = pages.find(p => !p.deleted)
     return made ? { url: made.url, slug: made.slug } : await makePage($, s)
   } finally {
     await release()
