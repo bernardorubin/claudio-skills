@@ -4,7 +4,7 @@ Your `/write-slack-message` drafts on your phone. Every draft saved to `~/Deskto
 
 You pick the page when you set it up:
 
-- **Artifact (the default):** a pinned "Slack Drafts" Artifact on your claude.ai account, opened in the Claude app on any device. Nothing to deploy and no keys. Every session finds the page by its name, so no link is stored. It needs Artifacts on for your account (an organization can turn them off), and drafts sync while a session that has the Artifact tools is open.
+- **Artifact (the default):** a pinned "Slack Drafts" Artifact on your claude.ai account, opened in the Claude app on any device. Nothing to deploy and no keys. The mod finds your page once, or makes and pins one when you have none, and remembers it, so every session syncs to that one page. It needs Artifacts on for your account (an organization can turn them off), and drafts sync while a session that has the claude-artifacts connector is open. A session signed in to an account that can't open the page says so and leaves the drafts on the Mac.
 - **Vercel (the backup):** a small page on **your own** Vercel account with Sign in with GitHub. A mod syncs it over plain HTTPS, so it works in every Claude Code session and on any account, Artifacts or not.
 
 claudio's `/slack-drafts` pane keeps working beside either: both watch the same folder.
@@ -18,7 +18,7 @@ claudio's `/slack-drafts` pane keeps working beside either: both watch the same 
 
 The skill first asks where your drafts should live (`~/Desktop/slack-drafts` unless you pick another folder) and makes the folder: `/write-slack-message` saves drafts there only when it exists. Then it asks which page you want.
 
-**Artifact:** the skill publishes the page (or updates the pinned Slack Drafts page you already have, keeping its link), pins it, and records the pick. Run `/reload-plugins`, then open Slack Drafts from your pinned Artifacts in the Claude app.
+**Artifact:** the skill records the pick; the mod then finds your pinned Slack Drafts page, or makes and pins one. Run `/reload-plugins`, then open Slack Drafts from your pinned Artifacts in the Claude app. After a plugin update that changed the page, run the skill again to update its HTML, keeping its link.
 
 **Vercel:** it needs the Vercel CLI (`pnpm i -g vercel`) and a Vercel login. On your personal account it:
 
@@ -39,7 +39,7 @@ Upgrading from 0.2 with the Vercel page: it keeps syncing there until you pick a
 - A Sent or delete tap moves the file within 30 s on the Artifact page, 15 s on the Vercel page, while Claude Code is open on the Mac. With no session open, the tap waits on the page and the file moves when a session starts.
 - The mod only reads the page while a draft it pushed is still there, so an empty page costs no requests.
 
-Neither page reaches the Mac: a tap only marks the draft, and the mod moves the file. The Artifact page keeps drafts in its own database, which only you can read; the mod writes there with the Artifact tools, as you. On the Vercel page, the token lives in the keychain (service `claudio-slack-drafts-mobile`), never in a plain file. A GitHub sign-in hands the browser a one-time, 60-second handoff that it trades for the token; the token itself never goes in a URL. macOS only.
+Neither page reaches the Mac: a tap only marks the draft, and the mod moves the file. The Artifact page keeps drafts in its own database, which only you can read; the mod writes there through the claude-artifacts connector, as you. On the Vercel page, the token lives in the keychain (service `claudio-slack-drafts-mobile`), never in a plain file. A GitHub sign-in hands the browser a one-time, 60-second handoff that it trades for the token; the token itself never goes in a URL. macOS only.
 
 ## Developing
 
