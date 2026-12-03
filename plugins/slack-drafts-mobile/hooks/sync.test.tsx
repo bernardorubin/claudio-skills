@@ -439,7 +439,7 @@ test('artifact: a remembered page deleted on claude.ai and none other: a new one
   expect(writes(tools).map(t => t.slug)).toEqual([MADE_SLUG])
 })
 
-test('artifact: a write the connector answers "not found" looks the page up again, and the drafts go to the one found', ARTIFACT, async ($, on) => {
+test('artifact: a write the connector answers "not found" drops the page, and the next lookup sends the drafts to the one found', ARTIFACT, async ($, on) => {
   const clock = mock.clock(on)
   const NEW = { url: 'https://claude.ai/artifact/Pinned2', slug: '55555555-5555-4555-8555-555555555555' }
   const store = memStore(on, KEPT)
@@ -451,16 +451,48 @@ test('artifact: a write the connector answers "not found" looks the page up agai
       db_write: i => {
         if (i.slug !== SLUG) return { text: 'ok' }
         listed = listing(row(PAGE, SLUG, { soft_deleted: true }), row(NEW.url, NEW.slug, { pinned: true }))
-        return { isError: true, text: 'Artifact not found. If this is a public artifact from another organization, ask for a link.' }
+        return { isError: true, text: 'not found' }
       },
     }),
   })
   await $.session.start(SESSION)
   await clock.advance(3_000)
-  await clock.advance(3_000)
+  // no retry storm: nothing is written until the next lookup
+  await clock.advance(60_000)
+  expect(writes(tools).map(t => t.slug)).toEqual([SLUG])
+  await clock.advance(4 * 60_000)
   expect(writes(tools).map(t => t.slug)).toEqual([SLUG, NEW.slug])
   expect(store.get('artifactPage')).toEqual(NEW)
-  expect(toasts.filter(t => t.includes('failed'))).toEqual([])
+  expect(toasts.filter(t => t.includes('the phone page failed (not found)')).length).toBe(1)
+})
+
+test("artifact: a refused publish lets go of the lock, says so once, and remembers nothing", ARTIFACT, async ($, on) => {
+  const clock = mock.clock(on)
+  const store = memStore(on)
+  const { tools, toasts, runs } = setup(on, {
+    files: () => [{ name: NAME, mtimeMs: 100 }],
+    tool: connector({ list_artifacts: () => ({ text: listing() }), publish_version: () => ({ isError: true, text: 'publishing is turned off' }) }),
+  })
+  await $.session.start(SESSION)
+  await clock.advance(10 * 60_000)
+  expect(named(tools, 'publish_version').length).toBe(3)
+  expect(named(tools, 'declare_capabilities')).toEqual([])
+  expect(runs.filter(r => r[0] === 'rmdir' && r[1] === LOCK).length).toBe(3)
+  expect(store.get('artifactPage')).toBe(undefined)
+  expect(writes(tools)).toEqual([])
+  expect(toasts.filter(t => t.includes("couldn't make a Slack Drafts page (publishing is turned off)")).length).toBe(1)
+})
+
+test('artifact: a refused write of one document keeps the page', ARTIFACT, async ($, on) => {
+  const clock = mock.clock(on)
+  memStore(on, KEPT)
+  const { tools } = setup(on, {
+    files: () => [{ name: NAME, mtimeMs: 100 }],
+    tool: connector({ db_write: () => ({ isError: true, text: '{"error":{"code":"version_mismatch","message":"the document has changed since the version this write was pinned to"}}' }) }),
+  })
+  await $.session.start(SESSION)
+  await clock.advance(9_000)
+  expect(writes(tools).map(t => t.slug)).toEqual([SLUG, SLUG, SLUG])
 })
 
 test('no page picked: a Vercel page set up before 0.3 keeps syncing, and the Artifacts are left alone', async ($, on) => {

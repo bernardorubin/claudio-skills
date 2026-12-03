@@ -218,10 +218,10 @@ type Listed = Page & { pinned: boolean; deleted: boolean }
 const listPages = async ($: EngineInterface): Promise<Listed[] | null> => {
   const r = await art($, 'list_artifacts', { query: TITLE })
   if (bad(r)) return null
-  type Row = { title?: string; rel?: string; url?: string; slug?: string; pinned?: boolean; soft_deleted?: boolean }
-  let rows: Row[]
+  type Listing = { title?: string; rel?: string; url?: string; slug?: string; pinned?: boolean; soft_deleted?: boolean }
+  let rows: Listing[]
   try {
-    rows = (JSON.parse(r.text ?? '') as { artifacts?: Row[] }).artifacts ?? []
+    rows = (JSON.parse(r.text ?? '') as { artifacts?: Listing[] }).artifacts ?? []
   } catch {
     return null
   }
@@ -271,8 +271,8 @@ const makePage = async ($: EngineInterface, s: Sync): Promise<Page | null> => {
     capabilities: { db: { rules: [{ path: 'drafts', read: 'owner', write: 'owner' }] }, user: {} },
   })
   if (refused(declared)) return null
-  await art($, 'pin_artifact', { slug: page.slug })
-  warn($, s, `made a Slack Drafts page and pinned it: ${page.url}`, 'made')
+  const pinned = !bad(await art($, 'pin_artifact', { slug: page.slug }))
+  warn($, s, `made a Slack Drafts page${pinned ? ' and pinned it' : ' (pin it on claude.ai to find it on the phone)'}: ${page.url}`, 'made')
   return { url: page.url, slug: page.slug }
 }
 
@@ -284,12 +284,18 @@ const makePageOnce = async ($: EngineInterface, s: Sync): Promise<Page | null> =
   const release = () => $.process.run(['rmdir', lock]).catch(() => undefined)
   if (!(await claim())) {
     const held = await $.fs.stat(lock).catch(() => null)
-    if (held !== null && Date.now() - held.mtimeMs < CREATE_LOCK_MS) return null
+    if (held === null) {
+      warn($, s, `couldn't make ${lock}, so no Slack Drafts page was made.`, 'make')
+      return null
+    }
+    if (Date.now() - held.mtimeMs < CREATE_LOCK_MS) return null
     await release()
     if (!(await claim())) return null
   }
   try {
-    return await makePage($, s)
+    // another session may have made one since this one listed
+    const made = (await listPages($))?.find(p => !p.deleted)
+    return made ? { url: made.url, slug: made.slug } : await makePage($, s)
   } finally {
     await release()
   }
@@ -309,7 +315,7 @@ const findPage = async ($: EngineInterface, s: Sync) => {
   }
   if (kept && !seen) {
     s.page = null
-    return warn($, s, "this session's Claude account can't open your Slack Drafts page, so drafts stay on the Mac until a session that can is open.", 'account')
+    return warn($, s, "this session's Claude account can't open your Slack Drafts page, so drafts stay on the Mac until a session that can is open. Run /slack-drafts-mobile to check it.", 'account')
   }
   const listed = pages.find(p => !p.deleted)
   const page = listed ? { url: listed.url, slug: listed.slug } : await makePageOnce($, s)
@@ -345,11 +351,10 @@ const syncedOf = async ($: EngineInterface) => ((await $.store.get('artifactSync
 const failed = ($: EngineInterface, s: Sync, r: Answer) => {
   if (!bad(r)) return false
   const why = (r.deny ?? r.text ?? 'no reason given').slice(0, 160)
-  // the connector's words for a page this account can't open: "not found. If this is a public artifact from another organization, ..."
-  if (/not found|no such artifact/i.test(why)) {
-    s.page = null
-    $.clock.after(0, () => void findPage($, s).catch(() => undefined))
-  } else warn($, s, `the phone page failed (${why}). Drafts stay on the Mac and sync once it answers.`, 'failed')
+  // the connector's answer for a page this account can't open starts "not found" (a document's error is JSON with a code):
+  // drop the page, and the next lookup, within 5 minutes, finds where drafts go now or says why
+  if (/^(error: )?not found\b/i.test(why)) s.page = null
+  warn($, s, `the phone page failed (${why}). Drafts stay on the Mac and sync once it answers.`, 'failed')
   return true
 }
 
