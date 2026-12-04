@@ -80,6 +80,19 @@ test('not set up: one nudge, no requests, and no keychain item read as a link', 
   expect(toasts.length).toBe(1)
 })
 
+test('an Artifact page user from 0.4 with no Vercel page is told once that it no longer syncs, even after the first nudge', async ($, on) => {
+  const clock = mock.clock(on)
+  const store = memStore(on, { nudged: true, artifactPage: { url: 'https://claude.ai/artifact/x', slug: 's' } })
+  const { calls, toasts } = setup(on, { linked: false, files: () => [{ name: NAME, mtimeMs: 1 }] })
+  await $.session.start(SESSION)
+  await clock.advance(10_000)
+  expect(calls).toEqual([])
+  expect(toasts).toEqual(['slack-drafts-mobile: the Slack Drafts Artifact page no longer syncs. Run /slack-drafts-mobile to set up the Vercel page.'])
+  expect(store.get('nudgedArtifactGone')).toBe(true)
+  await $.session.start(SESSION)
+  expect(toasts.length).toBe(1)
+})
+
 test('a new draft is pushed once with the token, and a removed one is deleted from the page', async ($, on) => {
   const clock = mock.clock(on)
   const store = memStore(on)

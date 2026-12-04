@@ -172,10 +172,18 @@ const checkLink = async ($: EngineInterface, s: Sync) => {
   s.link = await readLink($, s)
 }
 
+// An Artifact page user from 0.3 or 0.4 (its link still in the store) is told once that it no longer syncs, even after the first nudge.
 const nudge = async ($: EngineInterface) => {
-  if (await $.store.get('nudged')) return
-  $.ui.toast('slack-drafts-mobile: run /slack-drafts-mobile to put your Slack drafts on your phone', { timeoutMs: 15_000 })
-  await $.store.set('nudged', true)
+  const wasArtifact = (await $.store.get('artifactPage')) !== undefined
+  const key = wasArtifact ? 'nudgedArtifactGone' : 'nudged'
+  if (await $.store.get(key)) return
+  $.ui.toast(
+    wasArtifact
+      ? 'slack-drafts-mobile: the Slack Drafts Artifact page no longer syncs. Run /slack-drafts-mobile to set up the Vercel page.'
+      : 'slack-drafts-mobile: run /slack-drafts-mobile to put your Slack drafts on your phone',
+    { timeoutMs: 15_000 },
+  )
+  await $.store.set(key, true)
 }
 
 export const register: Register = on => {
