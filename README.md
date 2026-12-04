@@ -80,7 +80,7 @@ See [the slack-drafts-mobile README](plugins/slack-drafts-mobile/README.md) for 
 
 ## slack-drafts-mobile (optional)
 
-A second plugin in this marketplace puts your drafts on a phone page. By default it's a pinned Slack Drafts Artifact you open in the Claude app; the backup is a page on your own Vercel account with GitHub sign-in, synced over plain HTTPS, which works in every session and on accounts with Artifacts turned off. Install it with `/plugin install slack-drafts-mobile@claudio`, then run `/slack-drafts-mobile`. See [its README](plugins/slack-drafts-mobile/README.md).
+A second plugin in this marketplace puts your drafts on a phone page: a small page on your own Vercel account with GitHub sign-in, synced over plain HTTPS, which works in every session and on any Claude account. Install it with `/plugin install slack-drafts-mobile@claudio`, then run `/slack-drafts-mobile`. See [its README](plugins/slack-drafts-mobile/README.md).
 
 ## License
 
