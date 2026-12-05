@@ -1,9 +1,10 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, SessionContextUsage, SessionRateLimit } from 'claude-code'
 
-import type { Draft, UsageSnap } from '../types'
+import type { Draft, Flash, UsageSnap } from '../types'
 import { clipboardScript, labelOf, mentionBlocks, splitDraft } from './slack-html'
-import { captionOf, lookOf, moodOf, petColor, petFrame, petPx, petSvg, signatureOf } from './pet'
+import { captionOf, lookOf, mascotOf, mascotPx, mascotSvg, moodOf, petColor, petFrame, signatureOf } from './pet'
+import type { Mascot } from './pet'
 import { MARKET_URL, isNewer, publishedVersion, updateNote } from './update-check'
 import { BAR_PX, GREEN, ROW_PX, bar, svgBar, timeLeft, tokens, tone } from './usage-bars'
 
@@ -207,12 +208,26 @@ const startUsageBars = async ($: EngineInterface) => {
 // plan to approve), or null.
 const blockedOn = atom({ plugin: 'claudio', key: 'blocked' } as const, null)
 const petTick = atom({ plugin: 'claudio', key: 'tick' } as const, 0)
-// The tool running now, which picks the pet's prop (glasses and a book, a pencil, a hammer).
+// The tool running now, which picks the pet's pose (and the terminal sprite's prop).
 const runningTool = atom({ plugin: 'claudio', key: 'tool' } as const, null)
 // Tools ended so far, which picks what the pet plays between them.
 const plays = atom({ plugin: 'claudio', key: 'plays' } as const, 0)
 // The claudio skill with a signature (shipit sails) running this turn, shown between its tools.
 const runningSkill = atom({ plugin: 'claudio', key: 'skill' } as const, null)
+// The running Bash command's first line, which tells a commit or a test run from other commands.
+const runningCommand = atom({ plugin: 'claudio', key: 'command' } as const, null)
+// A pose held for a few seconds: greeting a new session, done after a turn, an error after a failed tool.
+const flash = atom({ plugin: 'claudio', key: 'flash' } as const, null)
+const compacting = atom({ plugin: 'claudio', key: 'compacting' } as const, false)
+// Text in the prompt box on your turn.
+const typing = atom({ plugin: 'claudio', key: 'typing' } as const, false)
+// When the last turn ended: an hour of your turn after it, past the prompt cache's longest life, the pet sleeps.
+const endedAt = atom({ plugin: 'claudio', key: 'endedAt' } as const, 0)
+// Writes only a change, so a hook that fires on every keystroke redraws nothing.
+const setTyping = async ($: EngineInterface, value: boolean) => {
+  if ((await read($, typing)) !== value) await update($, typing, () => value)
+}
+const ASLEEP_MS = 3_600_000
 
 const block = async ($: EngineInterface, tool: string) => {
   if ((await read($, blockedOn)) !== tool) await update($, blockedOn, () => tool)
@@ -223,9 +238,38 @@ const unblock = async ($: EngineInterface, tool?: string) => {
   if (held !== null && (tool === undefined || held === tool)) await update($, blockedOn, () => null)
 }
 
-// ponytail: steps the terminal's text sprite; the desktop's Svg animates itself and never reads it
+// A flash ends after `ms`, unless another pose replaced it first.
+// ponytail: the same pose flashed again inside the window ends with the first one's timer
+const flashFor = async ($: EngineInterface, pose: Flash, ms: number) => {
+  await update($, flash, () => pose)
+  $.clock.after(ms, () => void update($, flash, f => (f === pose ? null : f)))
+}
+
+// Each pose's SVG, read from ./mascot once and cropped to the band; null when it can't be
+// read, tried again on the next draw.
+const mascots = new Map<Mascot, string>()
+const mascotSource = async ($: EngineInterface, pose: Mascot) => {
+  const held = mascots.get(pose)
+  if (held !== undefined) return held
+  const path = `${$.plugin.root}/hooks/mascot/${pose}.svg`
+  const raw = await $.fs.read(path).catch((err: unknown) => String(err))
+  // Svg takes at most 131072 characters; a bigger source would fail the whole band, not just the pet
+  if (!/<svg\b/.test(raw.slice(0, 512)) || raw.length > 131_072) {
+    $.ui.log(`claudio pet: ${path} not drawn (${raw.slice(0, 80)})`, { to: 'debug' })
+    return null
+  }
+  const svg = mascotSvg(raw)
+  mascots.set(pose, svg)
+  return svg
+}
+
+// ponytail: the tick steps the terminal's text sprite; the desktop's Svg animates itself and never reads it
 const startPet = async ($: EngineInterface) => {
   $.clock.every(500, () => void update($, petTick, n => n + 1))
+  // a session that never finishes a turn sleeps an hour after it starts
+  const now = await $.clock.now()
+  await update($, endedAt, n => (n === 0 ? now : n))
+  await flashFor($, 'greeting', 5_000)
 }
 
 export const register: Register = (on, options) => {
@@ -259,7 +303,8 @@ export const register: Register = (on, options) => {
   }).catch(() => ({ text: 'The drafts pane could not be opened from this session.' })) // never leave the command unanswered
 
   // The one unmatched tool.call hook the engine allows, for both mods. The pet:
-  // the running tool picks its prop, a question or a plan to approve blocks until
+  // the running tool (and a Bash call's command) picks its pose, a failed one flashes
+  // an error, a question or a plan to approve blocks until
   // its call resolves, and any call clears a permission dialog's block on its
   // tool. Slack drafts: a draft written
   // by any tool (Write, Edit, a Bash heredoc) refreshes the list, and a new or
@@ -268,12 +313,17 @@ export const register: Register = (on, options) => {
     const isDraft = JSON.stringify(e).includes('slack-drafts')
     if (!showPet && !isDraft) return next(e)
     if (showPet && (e.tool === 'AskUserQuestion' || e.tool === 'ExitPlanMode')) await block($, e.tool)
-    if (showPet) await update($, runningTool, () => e.tool)
+    if (showPet) {
+      // before the tool, so the band's first draw of a Bash call already knows its command
+      if (e.tool === 'Bash') await update($, runningCommand, () => e.command.split('\n')[0] ?? '')
+      await update($, runningTool, () => e.tool)
+    }
     // read before the tool runs, or the poll could see the new draft first and keep the pane shut
     const newest = isDraft ? ((await read($, drafts))[0]?.mtimeMs ?? 0) : 0
     let ran
     try {
       ran = await next(e)
+      if (showPet && ran.isError === true && e.agentId === undefined) await flashFor($, 'error', 3_000)
     } finally {
       if (showPet) {
         await unblock($, e.tool)
@@ -391,9 +441,36 @@ export const register: Register = (on, options) => {
       if (e.agentId === undefined) {
         await unblock($)
         if ((await read($, runningSkill)) !== null) await update($, runningSkill, () => null)
+        // a draft typed ahead during the turn is still there
+        await setTyping($, (await $.prompt.read().catch(() => ({ text: '' }))).text.trim() !== '')
+        const now = await $.clock.now()
+        await update($, endedAt, () => now)
+        if (e.reason === 'answer') await flashFor($, 'done', 5_000)
       }
       return next(e)
     })
+
+    // ponytail: the background precompute isn't the conversation being compacted
+    on('session.compact', async ($, e, next) => {
+      if (e.agentId !== undefined || e.trigger === 'precompute') return next(e)
+      await update($, compacting, () => true)
+      try {
+        return await next(e)
+      } finally {
+        await update($, compacting, () => false)
+      }
+    }).catch(($, e, next) => next(e))
+
+    on('prompt.edit', async ($, e, next) => {
+      const box = await next(e)
+      await setTyping($, box.text.trim() !== '')
+      return box
+    }).catch(($, e, next) => next(e))
+
+    on('prompt.change', async ($, e, next) => {
+      await setTyping($, e.text.trim() !== '')
+      return next(e)
+    }).catch(($, e, next) => next(e))
 
     // ponytail: a skill without a signature (or a helper one loads) leaves the running one's in place
     on('skill.prompt', async ($, e, next) => {
@@ -468,7 +545,7 @@ export const register: Register = (on, options) => {
         )
       }
 
-      // The pet grows with the context and tires as the 5-hour window runs low.
+      // The terminal's pet grows with the context and tires as the 5-hour window runs low; the desktop's changes pose.
       const ctxPct = Math.round(snapped?.context.percent ?? 0)
       const tool = mood === 'working' ? await read($, runningTool) : null
       const played = mood === 'working' && tool === null ? await read($, plays) : 0
@@ -482,6 +559,22 @@ export const register: Register = (on, options) => {
       const petFits = mood !== null && (s === null || e.props.bodyColumns >= 70 + Math.max(caption.length, note.length))
       // read only on the terminal, so the desktop's band never redraws on the tick
       const tick = petFits && Svg === null ? await read($, petTick) : 0
+      let pose: Mascot | null = null
+      if (mood !== null && petFits && Svg !== null) {
+        // read only what this mood shows, so a flash or a keystroke redraws only the bands it changes
+        const [command, isCompacting, held, isTyping, ended] = await Promise.all([
+          tool === 'Bash' ? read($, runningCommand) : null,
+          read($, compacting),
+          mood === 'blocked' ? null : read($, flash),
+          mood === 'waiting' ? read($, typing) : false,
+          mood === 'waiting' ? read($, endedAt) : 0,
+        ])
+        // the band redraws each minute with the usage snapshot, which is when sleep can begin
+        const asleep = ended > 0 && snapped !== null && snapped.now - ended >= ASLEEP_MS
+        pose = mascotOf({ mood, look, tool, command, compacting: isCompacting, typing: isTyping, flash: held, asleep })
+      }
+      // ponytail: a pose whose SVG can't be read draws the still text sprite instead of nothing
+      const source = pose === null ? null : await mascotSource($, pose)
 
       return (
         <Box gap={2}>
@@ -498,8 +591,8 @@ export const register: Register = (on, options) => {
                   </Text>
                 )}
               </Box>
-              {Svg ? (
-                <Svg source={petSvg(mood, look)} alt={`Claude: ${caption}${note === '' ? '' : `. ${note}`}`} {...petPx(look)} isInteractive />
+              {Svg && source !== null ? (
+                <Svg source={source} alt={`Claude mascot: ${/<title>([^<]*)<\/title>/.exec(source)?.[1] ?? pose}`} {...mascotPx} isInteractive />
               ) : (
                 <Text color={petColor(mood, look.angry)}>{petFrame(mood, look, tick)}</Text>
               )}

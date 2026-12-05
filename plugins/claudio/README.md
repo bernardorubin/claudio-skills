@@ -376,18 +376,29 @@ Off by default, since another plugin's band (a skin, say) may want that spot: tu
 
 #### Pet
 
-A small 16-bit pixel pet on the band's right edge, showing at a glance whether Claude needs you:
+Claude's pixel mascot on the band's right edge, showing at a glance what Claude is doing and whether it needs you. The desktop draws [Mascot Studio](https://github.com/harriszed/mascot-studio)'s animated poses (credits in [hooks/mascot/NOTICE.md](hooks/mascot/NOTICE.md)); the terminal keeps a text sprite.
 
-- **Working** (blue): acts out the running tool, with glasses on for focused work. Read, Grep and Glob read a turning book; web searches and fetches sweep a magnifying glass; Edit and Write scribble with a pencil; plans and todos tick a clipboard; browser tools type on a laptop; subagents juggle three balls; skills wave a wand; Slack, mail and notifications throw a paper plane; Bash and every other tool swing a hammer. Between tools it puts on a sweatband and plays something different each time (basketball, keepy-uppy, weights, jump rope), or hops with thought bubbles.
-- **Skills**: while a claudio skill runs, the gap between its tools shows that skill's own scene instead of play: `/shipit` sails a ship over the waves, `/wrap-session` wraps a gift, `/cut-release` snips a ribbon, `/promote-to-prod` launches a rocket, `/investigate` puts on a deerstalker with a magnifying glass, `/pr-review` and `/review-cycle` underline a page in red pen, the triage skills sort letters into a tray, and `/save-to-vault` and `/save-session-to-worklog` slide a scroll into a safe. It catches the skill however it starts (typed, auto-triggered or preloaded), keeps it through helper skills that have no scene of their own, and drops it when the turn ends, so after a skill stops to ask you something the next turn plays as usual.
-- **Detail**: an outline, a sheen and a shadow give the body volume, its eyes catch the light, and it gets rosy cheeks on your turn.
-- **Your turn** (green): smiles and blinks now and then once the turn is done.
-- **Needs you** (orange): open mouth and a flashing "!" while a permission dialog, a question (AskUserQuestion) or a plan to approve (ExitPlanMode) waits on you.
-- **Update me** (red): on your turn while a newer claudio is published, it shakes and frowns under a flashing 💢, with `claudio X is out: run /update-claudio, or turn on auto-update in /plugin` under "Your turn".
+- **Working**: acts out the running tool.
+  - Read: reading
+  - Grep and Glob: searching code
+  - Edit and Write: writing
+  - web searches, fetches and browser tools: searching the web
+  - subagents: directing helpers
+  - plans and todos: ticking off a list
+  - skills: a wizard hat
+  - Bash: running commands, or committing for `git commit`/`git push` and testing for test runs
+  - every other tool: using a tool
 
-It also wears the session's numbers, on the band's own thresholds: it grows wider at 60% and 85% context, and on your turn past 60% it says `Context N% full: try /compact or /clear`. Past 75% of the 5-hour window it gets tired: heavy lids, everything at half speed, and a "z" while it waits.
+  Between tools it thinks, and a tool that fails shows an error for 3 seconds.
+- **Skills**: while a claudio skill runs, the gap between its tools shows its pose instead of thinking. `/promote-to-prod` and `/cut-release` launch a rocket, `/investigate` thinks it through, and the other claudio skills with a scene wear the wizard hat. It catches the skill however it starts, keeps it through helper skills, and drops it when the turn ends.
+- **Your turn**: a celebration for 5 seconds after each answered turn and a greeting when the session starts, then idle. In that order it shows typing while you write a message, "context nearly full" past 60% context, a coffee break past 75% of the 5-hour window, or sleep from an hour after the last turn ended (or after the session started).
+- **Needs you**: waiting for you while a permission dialog, a question (AskUserQuestion) or a plan to approve (ExitPlanMode) waits.
+- **Compacting**: tidying up while the conversation is compacted.
+- **Update me**: on your turn while a newer claudio is published, `claudio X is out: run /update-claudio, or turn on auto-update in /plugin` shows under "Your turn".
 
-Desktop draws an animated SVG (still under reduced motion); the terminal draws a one-row text sprite (`( •_•)📖`, `(=‿=)z`) stepping every half second. It shows with or without the usage bars, and gives way when the band is too narrow for both. An approved command keeps "Needs you" until it finishes, since no event marks the moment a dialog is approved. Off by default: turn on the **Pet** option in `/config`, or set `pluginConfigs["claudio@claudio"].options.pet` to `true`. While it's off, one toast per install points at it, since an update skips the install screen that lists new options.
+On your turn past 60% context it also says `Context N% full: try /compact or /clear`. The terminal's text sprite (`( •_•)📖`, `(=‿=)z`) grows with the context, tires near the 5-hour limit and frowns under 💢 when an update is out.
+
+Desktop draws an animated SVG (still under reduced motion); the terminal draws its one-row text sprite stepping every half second. It shows with or without the usage bars, and gives way when the band is too narrow for both. An approved command keeps "Needs you" until it finishes, since no event marks the moment a dialog is approved. Off by default: turn on the **Pet** option in `/config`, or set `pluginConfigs["claudio@claudio"].options.pet` to `true`. While it's off, one toast per install points at it, since an update skips the install screen that lists new options.
 
 ### `/slack-drafts`
 

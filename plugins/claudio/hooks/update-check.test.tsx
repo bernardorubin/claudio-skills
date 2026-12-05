@@ -1,11 +1,11 @@
 import { expect, mock, test } from 'claude-code/testing'
 
-import { lookOf, petFrame, petSvg } from './pet'
+import { lookOf, petFrame } from './pet'
 import { isNewer, publishedVersion } from './update-check'
 
 const BAND = (isWorking: boolean) => ({
   component: 'AbovePrompt' as const,
-  props: { hasSurvey: false, isWorking, maxRows: 10, bodyColumns: 200, scroll: { offset: 0, bodyRows: 10 }, view: {} },
+  props: { hasSurvey: false, isCollapsed: false, isWorking, maxRows: 10, bodyColumns: 200, scroll: { offset: 0, bodyRows: 10 }, view: {} },
 })
 
 test('compares versions numerically and reads the published one', async () => {
@@ -19,14 +19,10 @@ test('compares versions numerically and reads the published one', async () => {
   expect(publishedVersion('not json')).toBeNull()
 })
 
-test('the angry look: red, frowning, with a flashing anger mark', async () => {
+test('the terminal pet frowns under a flashing anger mark', async () => {
   const angry = { ...lookOf(10, 10, null), angry: true }
-  expect(petSvg('waiting', angry)).toContain('#bf616a')
-  expect(petSvg('waiting', angry)).toContain('class="x"')
-  expect(petSvg('waiting', angry)).not.toContain('class="t"') // no blink
   expect(petFrame('waiting', angry, 0)).toContain('ò‸ó')
-  // only your turn turns angry
-  expect(petSvg('working', angry)).not.toContain('.x{animation')
+  expect(petFrame('working', angry, 0)).not.toContain('ò‸ó')
 })
 
 test('a newer published claudio shows under Your turn once a day, with one toast', { options: { pet: true } }, async ($, on) => {
