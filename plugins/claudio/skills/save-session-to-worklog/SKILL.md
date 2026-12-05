@@ -207,7 +207,7 @@ Standalone items stay flat. Aim for 3-6 top-level entries per day.
 
 **If the file exists** — read it and:
 
-1. **If today's date heading already exists**: Append new bullets under it (skip duplicates by checking ticket IDs and PR numbers).
+1. **If today's date heading already exists**: Append new bullets under it, above that day's `Open:` block (skip duplicates by checking ticket IDs and PR numbers). Then replace the block with the current snapshot: drop threads that are now done, add new ones. Each day keeps at most one `Open:` block, always last.
 
 2. **If today's date heading doesn't exist**: Insert a new day heading + bullets **immediately after the `# Title` line** (before all other day entries). This keeps newest entries at the top.
 
