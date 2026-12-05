@@ -80,7 +80,7 @@ The schema. Generic Karpathy-style. The user will customize it over time as thei
 
 A persistent, auto-updating second brain for {Project} work. Based on Andrej Karpathy's LLM Wiki pattern.
 
-The human curates sources, asks questions, and directs analysis. **Claude maintains the wiki** — writing pages, cross-linking, updating the index, logging operations, and folding new findings into existing pages so knowledge compounds instead of getting re-derived every session.
+The human curates sources, asks questions, and directs analysis. **Claude maintains the wiki** — writing pages, cross-linking, updating the index, and folding new findings into existing pages so knowledge compounds instead of getting re-derived every session.
 
 ## Folder structure
 
@@ -97,13 +97,14 @@ raw/                    ← source documents
     projects/           ← retired epic folders (final-ingested + archived)
 wiki/                   ← LLM-maintained markdown
   index.md    ← TOC for the entire wiki, organized by category
-  log.md      ← append-only chronological operation log (single file, Karpathy pattern)
+  log.md      ← milestone log: init, ingest, lint, archive (everyday edits live in git history)
+  decisions.md ← the user's decisions: date, their words verbatim, scope
   people/     ← people involved (one page per person)
   projects/   ← repos / sub-projects
   integrations/ ← third-party services and APIs
   concepts/   ← flows, patterns, domain ideas
   playbooks/  ← repeatable how-tos (testing, deployment, debugging)
-  tickets/    ← major tickets/epics worth persistent context
+  tickets/    ← major tickets/epics: decisions, gotchas, rationale (never status)
   sources/    ← summary pages for ingested raw/ docs
 templates/    ← page templates for new wiki entries
 .obsidian/    ← Obsidian config (don't touch, if used)
@@ -140,6 +141,10 @@ Every factual claim that came from a source gets a citation: Some claim (source:
 
 **Page-name conventions**: lowercase, hyphenated. Tickets are the exception (e.g., `ACME-5611.md`).
 
+**What stays out of the wiki**: status of any kind. Ticket or PR state, what's in progress or blocked, next steps, QA pass/fail, "shipped on <date>" timelines: the tracker (Jira, GitHub, Linear) owns all of it, and a copy here is stale by the next day. Ticket pages hold decisions, gotchas, rationale and how things work, with one link to the ticket for live status.
+
+**Rewrite, don't append history**: state the current truth. When a fact changes, replace the old line instead of stacking a dated update under it; git keeps the history. Pages that grow by dated diary entries become unreadable and contradict themselves.
+
 ## When to write to the vault (auto-update triggers)
 
 You don't wait for an explicit "ingest" command for everyday updates. During any session, when you encounter one of the following, write or update the relevant wiki page **without asking permission** (1–2 page touches max). For larger ingests of a new raw source, follow the **ingest workflow** below.
@@ -150,16 +155,16 @@ You don't wait for an explicit "ingest" command for everyday updates. During any
 | Architectural decision + rationale | Update `wiki/projects/*.md` and/or `wiki/concepts/*.md` |
 | Debugging finding (root cause + fix pattern) | Add/update `wiki/playbooks/<topic>.md` |
 | Person fact (ownership, expertise, communication norms) | Update `wiki/people/<name>.md` |
-| Multi-step or multi-week effort touching many files | Create/update `wiki/tickets/<ID>.md` |
+| Multi-step or multi-week effort touching many files | Create/update `wiki/tickets/<ID>.md` (decisions, gotchas, rationale; no status) |
+| A decision the user made | Add it to `wiki/decisions.md`: date, their words verbatim, caveats, scope |
 | Contradiction with an existing claim | Note both, mark contradiction explicitly, link to newer source |
 | New term/concept used multiple times | Create `wiki/concepts/<term>.md` |
 
 **Always after any auto-update**:
-1. Add or refresh the entry in `wiki/index.md`
-2. Append a one-line entry to `wiki/log.md` (single append-only operation log). Format: `## [YYYY-MM-DD] update | {page} | {what}`
-3. If the update introduces a new wiki-link, ensure the target page exists (stub if needed)
+1. Add or refresh the entry in `wiki/index.md` (one short line per page)
+2. If the update introduces a new wiki-link, ensure the target page exists (stub if needed)
 
-**Threshold for writing**: if a fact would have saved 5+ minutes if known at session start, file it. If it's obvious from reading the code, don't.
+**Threshold for writing**: if a fact would have saved 5+ minutes if known at session start, file it. If it's obvious from reading the code, don't. Everyday updates are not logged in `wiki/log.md`; the git commit records them.
 
 ## Ingest workflow
 
@@ -205,7 +210,7 @@ Report as a numbered list. Don't auto-fix — surface and let the user decide.
 ## Hard rules
 
 1. **`raw/` is per-file mutable.** Reference docs (anything inside `raw/projects/<slug>/` that's not flagged as a living plan) are citation anchors and shouldn't be modified. Living plans (typically the execution-plan file within each project folder) and worklog files (`raw/work-logs/<user-slug>/`) ARE meant to be edited freely by both Claude and the user. The immutability principle is per-file, not per-`raw/`. **Worklog folders are user-scoped** — only edit worklogs under your own `<user-slug>/` (resolved by `/save-session-to-worklog`); other teammates' folders are read-only to you.
-2. **Always update `wiki/index.md` and `wiki/log.md`** after any wiki write.
+2. **Always update `wiki/index.md`** after any wiki write. `wiki/log.md` gets milestones only (init, ingest, lint, archive).
 3. **Page names are lowercase-hyphenated** (except ticket IDs).
 4. **No empty wiki pages** — at least a summary line and a "Related pages" section.
 5. **When uncertain about categorization, ask the user.**
@@ -283,16 +288,36 @@ Single append-only chronological log (Karpathy's pattern). One file, never rotat
 ```markdown
 # {Project} Vault Operation Log
 
-Append-only chronological record of every vault operation. Newest entries at the bottom. Format: `## [YYYY-MM-DD] {op} | {target} | {note}`.
+Milestones only, newest at the bottom: `init`, `ingest`, `lint`, `archive`. Everyday page edits are not logged here; `git log` records every write. Format: `## [YYYY-MM-DD] {op} | {target} | {note}`.
 
 Greppable: `grep "^## \[" wiki/log.md | tail -10`
 
-Operation types: `init`, `ingest`, `update`, `lint`, `query`, `worklog`.
+Operation types: `init`, `ingest`, `lint`, `archive`.
 
 ---
 
 ## [YYYY-MM-DD] init | vault scaffolded
-Created CLAUDE.md schema, wiki/index.md, wiki/log.md, and category subfolders. Registered with vault-keeper.
+Created CLAUDE.md schema, wiki/index.md, wiki/log.md, wiki/decisions.md, and category subfolders. Registered with vault-keeper.
+```
+
+#### `{vault}/wiki/decisions.md`
+
+The user's decisions, so a session never re-asks or re-litigates one. Record only what the user actually decided, in their words, with caveats.
+
+```markdown
+---
+summary: Decisions the user made, dated, in their words, with scope. Check here before asking or reframing a settled question.
+last_updated: YYYY-MM-DD
+tags: [meta, decisions]
+---
+
+# Decisions
+
+**Summary**: One line per decision: date, the decision in the user's words, scope, where it was made. Replace a line when a later decision supersedes it (note the superseding date); don't stack history.
+
+---
+
+_None yet._
 ```
 
 #### `{vault}/templates/page.md`
@@ -354,7 +379,7 @@ A personal, auto-updating knowledge base for {Project} work, built on Andrej Kar
 Three layers:
 
 1. **`raw/`** — source documents (immutable): articles, plans, testing notes, worklogs. You add them; Claude reads but never modifies them.
-2. **`wiki/`** — markdown pages Claude maintains: summaries, entity and concept pages, an index and an append-only log, cross-linked with Obsidian-style `[[wiki-links]]` and cited back to `raw/`.
+2. **`wiki/`** — markdown pages Claude maintains: summaries, entity and concept pages, an index, a decisions register and a milestone log, cross-linked with Obsidian-style `[[wiki-links]]` and cited back to `raw/`.
 3. **`CLAUDE.md`** — the schema: page format, the ingest, query and lint workflows, and the **auto-update triggers** that make Claude write to the vault during normal work without being asked.
 
 The runtime lives in the [claudio](https://github.com/bernardorubin/claudio-skills) plugin: the `vault-keeper` skill reads and writes the vault during sessions, and `/vault-init` scaffolds new ones. A registry at `~/.config/claudio/vaults.json` maps project paths to vault paths, so the same skills serve several projects with different vaults.
@@ -369,13 +394,14 @@ raw/                    ← source documents
   archive/projects/     ← retired epic bundles (final-ingested)
 wiki/
   index.md              ← table of contents for the whole wiki
-  log.md                ← append-only operation log (one file)
+  log.md                ← milestone log (init, ingest, lint, archive)
+  decisions.md          ← the user's decisions, dated, in their words
   people/               ← teammates
   projects/             ← repos and sub-projects
   integrations/         ← third-party services and APIs
   concepts/             ← flows, patterns, domain ideas
   playbooks/            ← repeatable how-tos
-  tickets/              ← major epics with lasting context
+  tickets/              ← major epics: decisions and gotchas, never status
   sources/              ← summary pages for ingested raw/ docs
 templates/              ← page templates
 ```
@@ -399,7 +425,7 @@ templates/              ← page templates
 
 ## Worklogs
 
-`/save-session-to-worklog` writes `raw/work-logs/<user>/<month>-<year>-<project>-worklog.md` and adds a line to `wiki/log.md`; `/standup` and `/weekly-summary` read those worklogs back. The operation log stays one append-only file: each entry is a line or two with a date prefix, so it stays small and greppable.
+`/save-session-to-worklog` writes `raw/work-logs/<user>/<month>-<year>-<project>-worklog.md`, ending each day with the threads still open; `/standup` and `/weekly-summary` read those worklogs back. Work status lives in your tracker, not the wiki.
 
 ## Acknowledgments
 

@@ -131,7 +131,7 @@ Breaks down a PRD, spec, or feature document into a Jira epic with well-structur
 ```
 
 ### `/save-session-to-worklog`
-Logs the current session's work into a monthly worklog file. **Vault-aware**: if the current project is registered in `~/.config/claudio/vaults.json` (via `/vault-init` or the `vault-keeper` skill), the worklog lands in `{vault}/raw/work-logs/<user-slug>/` and an entry is appended to `{vault}/wiki/log.md`. Otherwise falls back to `~/Desktop/`. For standups and invoicing — not git history. Auto-detects the project; multiple repos belonging to the same project share one file.
+Logs the current session's work into a monthly worklog file. **Vault-aware**: if the current project is registered in `~/.config/claudio/vaults.json` (via `/vault-init` or the `vault-keeper` skill), the worklog lands in `{vault}/raw/work-logs/<user-slug>/` and each day ends with an `Open:` block of threads still open. Otherwise falls back to `~/Desktop/`. For standups and invoicing — not git history. Auto-detects the project; multiple repos belonging to the same project share one file.
 
 ```
 /save-session-to-worklog                       # Auto-detect project
@@ -169,7 +169,7 @@ Reads from and writes to a registered project's knowledge vault (Karpathy-style 
 **Four modes triggered by user intent:**
 
 - **Read** — domain questions ("what does X do?", "who owns Y?"). Reads `wiki/index.md`, follows links, synthesizes with citations to specific wiki pages.
-- **Write** — proactive auto-update. When you encounter an integration quirk, architectural decision, debugging finding, or team fact worth preserving, the skill files it into the relevant `wiki/` subfolder and updates `index.md` + `log.md`. No permission needed for small touches.
+- **Write** — proactive auto-update. When you encounter an integration quirk, architectural decision, debugging finding, or team fact worth preserving, the skill files it into the relevant `wiki/` subfolder and updates `index.md` (status stays in your tracker; decisions go to `wiki/decisions.md`). No permission needed for small touches.
 - **Ingest** — adding a new raw source. Discusses takeaways with the user before writing, then creates a summary page + updates concept/entity pages, all cross-linked.
 - **Lint** — surfaces orphans, contradictions, stub pages, stale claims, format violations, and index drift. Reports without auto-fixing.
 
