@@ -51,30 +51,24 @@ Scan the entire session and extract every finding that clears the vault's filing
 - **Integration details/quirks** — non-obvious behavior of a third-party service or API → `wiki/integrations/<service>.md`
 - **Architectural decisions + rationale** → relevant `wiki/projects/*.md` and/or `wiki/concepts/*.md`
 - **Team/ownership facts** — who owns what, who to ping, expertise → `wiki/people/<name>.md`
-- **Epic context** spanning multiple files/sessions → `wiki/tickets/<ID>.md`
+- **Epic context** spanning multiple files/sessions → `wiki/tickets/<ID>.md` (decisions, gotchas, rationale; never status)
+- **Decisions the user made** → `wiki/decisions.md` (date, their words verbatim, caveats, scope). Only what they actually decided; a letter answer to your own reframing is not a decision to drop a requirement.
 - **New terms/concepts** used repeatedly → `wiki/concepts/<term>.md`
 
-**Skip**: ephemeral status (PR review state, in-flight bugs already fixed in the same commits), anything the source code already documents clearly, and one-off trivia.
+**Skip**: status of any kind (ticket or PR state, what's in progress or blocked, next steps, QA results, ship dates: the tracker owns it), anything the source code already documents clearly, and one-off trivia. Open threads belong in the worklog's `Open:` block, not the wiki.
 
 ## Step 4 — Dedupe, then write
 
 For each finding, before writing:
 
 1. **Check whether it's already filed.** `vault-keeper` may have written some of it proactively earlier in the same session (this is common). Read the candidate target page. If the fact is already there and current, skip it. If it's there but now contradicted or outdated, update it — and per the vault's hard rules, mark contradictions explicitly rather than silently overwriting (note both claims, link the newer source).
-2. **Write the new/changed facts** into the appropriate page, following the vault `CLAUDE.md`'s page format and citation rules. Add `[[wiki-links]]` in both directions; if you introduce a link to a page that doesn't exist yet, stub it (summary line + Related pages section — no empty pages).
+2. **Write the new/changed facts** into the appropriate page as current truth: replace a superseded line rather than stacking a dated update under it (git keeps the history), following the vault `CLAUDE.md`'s page format and citation rules. Add `[[wiki-links]]` in both directions; if you introduce a link to a page that doesn't exist yet, stub it (summary line + Related pages section — no empty pages).
 
 When uncertain which folder a finding belongs in, ask the user rather than guessing.
 
-## Step 5 — Update index and log (required)
+## Step 5 — Update the index (required)
 
-After all writes, per the vault's hard rules:
-
-1. Refresh the affected entries in `{vault}/wiki/index.md`.
-2. Append one line per touched page to `{vault}/wiki/log.md`:
-   ```bash
-   TODAY=$(date "+%Y-%m-%d")
-   # e.g. ## [2026-06-13] update | playbooks/<topic> | <what changed>
-   ```
+After all writes, refresh the affected entries in `{vault}/wiki/index.md` (one short line per page). Don't append to `wiki/log.md`: it holds milestones only (init, ingest, lint, archive), and the Step 6 commit message records what this sweep filed. Follow the vault's `CLAUDE.md` if it says otherwise.
 
 ## Step 6 — Sync the vault to its remote (git-backed vaults only)
 

@@ -161,10 +161,12 @@ Always pass `-R <owner>/<repo>` to `gh`. Run independent reads in parallel.
 4. **Worklog** (for the brief): the day entries for the 7 days ending today from every
    `{vault}/raw/work-logs/*/<month>-<year>-<project>-worklog.md` (or the Desktop copy
    with no vault), both months when the week spans two.
-5. **Vault** (for the brief): `wiki/log.md` lines from those 7 days, then the
-   `wiki/projects/`, `wiki/tickets/` and `wiki/integrations/` pages they touch, for
-   status, deadlines, stalls and who owes what. The vault is a map; confirm in the PR
-   or ticket anything they can confirm.
+5. **Vault** (for the brief): the wiki pages changed in those 7 days
+   (`git -C {vault} log --since=<7 days ago> --name-only -- wiki/`) plus any
+   `wiki/log.md` milestone lines in that window, read for decisions, gotchas and
+   context. Vaults keep status out (it lives in the tracker), so take status,
+   deadlines, stalls and who owes what from the PRs, tickets and the worklogs' `Open:`
+   blocks. The vault is a map; confirm in the PR or ticket anything they can confirm.
 
 **People scope**: with `people` set, keep only PRs authored by and tickets assigned to
 them, everywhere (events, counts, releases, brief). Someone else's work can be named in

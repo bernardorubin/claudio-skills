@@ -92,16 +92,20 @@ Triggered when, during normal work, you encounter:
 - An architectural decision + rationale → update `wiki/projects/*.md` and/or `wiki/concepts/*.md`
 - A debugging finding (root cause + reusable fix) → add or update `wiki/playbooks/<topic>.md`
 - A team-member fact (ownership, expertise, contact pattern) → update `wiki/people/<name>.md`
-- A multi-week epic touching multiple files → create or update `wiki/tickets/<ID>.md`
+- A multi-week epic touching multiple files → create or update `wiki/tickets/<ID>.md` (decisions, gotchas, rationale; never status)
+- A decision the user made → add it to `wiki/decisions.md` (date, their words verbatim, caveats, scope; replace a line a later decision supersedes)
 - A new term/concept used 2+ times → create `wiki/concepts/<term>.md`
 - A contradiction with an existing claim → note both, mark contradiction explicitly, link to newer source
 
 **Always after any wiki write**:
-1. Refresh the entry in `{vault}/wiki/index.md`
-2. Append a one-line entry to `{vault}/wiki/log.md` (single append-only operation log, Karpathy pattern). Format: `## [YYYY-MM-DD] update | {page} | {what}`
-3. If you introduced a new `[[wiki-link]]`, make sure the target page exists (stub it if needed)
+1. Refresh the entry in `{vault}/wiki/index.md` (one short line per page)
+2. If you introduced a new `[[wiki-link]]`, make sure the target page exists (stub it if needed)
 
-**Threshold**: file a fact if knowing it would have saved 5+ minutes at session start. Skip if the source code itself documents it clearly. Don't file ephemeral status (PR review state, in-flight bugs already fixed in commits).
+**Threshold**: file a fact if knowing it would have saved 5+ minutes at session start. Skip if the source code itself documents it clearly. Don't append to `wiki/log.md` for everyday updates; the git commit records them (the log holds milestones: ingest, lint, archive).
+
+**What stays out of the wiki**: status of any kind. Ticket or PR state, what's in progress or blocked, next steps, QA pass/fail, "shipped on <date>" timelines: the tracker (Jira, GitHub, Linear) owns all of it, and a copy here is stale by the next day. Ticket pages hold decisions, gotchas, rationale and how things work, with one link to the ticket for live status.
+
+**Rewrite, don't append history**: state the current truth. When a fact changes, replace the old line instead of stacking a dated update under it; git keeps the history. Pages that grow by dated diary entries become unreadable and contradict themselves.
 
 **For larger ingests** (a brand-new raw source, not just a small finding): use Ingest mode below.
 
@@ -144,11 +148,11 @@ Report as a numbered list with suggested fixes.
 ## Step 4 — Hard rules (apply across all modes)
 
 1. **`{vault}/raw/` is per-file mutable.** Reference docs (e.g. external snapshots, sandbox notes) inside `raw/projects/<slug>/` are citation anchors — don't modify. Living plans in those same folders, and worklog files in `raw/work-logs/<user-slug>/`, ARE meant to be edited freely by both Claude and the user. **Worklog folders are user-scoped** — only edit files under the active user's slug (resolved by `/save-session-to-worklog` from `git config user.email` or `$CLAUDIO_VAULT_USER`); treat other teammates' worklog folders as read-only references when they exist. Defer to each vault's own `CLAUDE.md` for project-specific conventions.
-2. **Always update `{vault}/wiki/index.md` and `{vault}/wiki/log.md`** after any wiki write.
+2. **Always update `{vault}/wiki/index.md`** after any wiki write. `wiki/log.md` is for milestones only (init, ingest, lint, archive), unless the vault's `CLAUDE.md` says otherwise.
 3. **Page names are lowercase-hyphenated** (with the rare exception of ticket IDs like `ACME-5611.md` if the vault's CLAUDE.md says so).
 4. **No empty wiki pages.** A stubbed page gets at least a summary line and a "Related pages" section.
 5. **When uncertain about categorization, ask the user.** Better to pause than to file something in the wrong folder.
-6. **Auto-sync the vault to its remote after a write.** Once a write is complete (the finding filed + `index.md`/`log.md` updated), commit and push it, union-merging any conflict. The vault is its own git repo (separate from any code repo) and is meant to sync continuously, so push without asking; this never affects code-repo push approvals. Skip silently for a non-git or remote-less vault. Always use `git -C "$VAULT"` (never `cd`).
+6. **Auto-sync the vault to its remote after a write.** Once a write is complete (the finding filed + `index.md` updated), commit and push it, union-merging any conflict. The vault is its own git repo (separate from any code repo) and is meant to sync continuously, so push without asking; this never affects code-repo push approvals. Skip silently for a non-git or remote-less vault. Always use `git -C "$VAULT"` (never `cd`).
 
    <!-- CANONICAL vault git-sync block. Satellites: save-to-vault Step 6, save-session-to-worklog Step 5.7. Edit here first, then propagate (see repo CLAUDE.md "Shared vault plumbing"). -->
    ```bash
@@ -170,7 +174,7 @@ Report as a numbered list with suggested fixes.
 
 When you write to the vault, surface a short confirmation in your reply:
 
-> Filed [[page-name]] (1 page touched), logged in `wiki/log.md`.
+> Filed [[page-name]] (1 page touched).
 
 Not a paragraph. One line per write. The user can browse the diff in Obsidian or via git.
 

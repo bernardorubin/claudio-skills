@@ -49,7 +49,8 @@ Get today's day-of-week from the system (`date "+%A, %B %-d"`) — never guess i
 Standup covers **the last working day** (yesterday, or Friday if today is Monday).
 Find that day's heading in the worklog and pull its bullets verbatim-in-substance
 (ticket IDs, PRs, what shipped, blockers noted). That's your "Yesterday" section,
-grounded in what you actually logged.
+grounded in what you actually logged. Leave out the day's `Open:` block here: those
+threads aren't done, and Step 4 uses them.
 
 If the last working day has no entry, don't paper over it — surface that and ask
 what to include, or use the most recent logged day and say which day it's from.
@@ -63,12 +64,13 @@ current state. Look up ticket status, don't restate the whole ticket.
 
 ## Step 4 — Today + blockers
 
-- **Today**: the worklog is past work, so "today's plan" isn't in it. Pull it from
+- **Today**: start from the next actions in the last day's `Open:` block, if it has
+  one. Otherwise the worklog is past work, so pull the plan from
   in-progress/assigned Jira tickets (`jira-cli`, `assignee=currentUser() AND
   status="In Progress"`) if that's a fair signal, or **ask the user briefly** what's
   on for today. Don't fabricate a plan.
-- **Blockers**: take from blocker notes in the worklog entries, plus anything the
-  user adds. If there are none, say "no blockers" — don't manufacture one.
+- **Blockers**: take from what the `Open:` block says each thread is blocked on and
+  from blocker notes in the worklog entries, plus anything the user adds. If there are none, say "no blockers" — don't manufacture one.
 
 ## Step 5 — Write the PDF
 

@@ -28,9 +28,10 @@ This skill is a conductor — it does not reimplement either; it invokes them in
      lifecycle). When unsure, keep it.
    - Trash with `trash <paths>` (`/usr/bin/trash`, macOS 15+), else
      `mv <path> ~/.Trash/`. Never `rm`: the Trash keeps a wrong call recoverable.
-4. **Report** — one combined summary: the worklog file + item count, the vault
-   pages filed (or "nothing new to file"), then what went to the Trash (or "Desktop
-   already clean"). Don't repeat each sub-skill's full output.
+4. **Report** — one combined summary: the worklog file + item count, the day's
+   `Open:` threads (the worklog skill writes them; say "nothing open" if none), the
+   vault pages filed (or "nothing new to file"), then what went to the Trash (or
+   "Desktop already clean"). Don't repeat each sub-skill's full output.
 
 ## Notes
 

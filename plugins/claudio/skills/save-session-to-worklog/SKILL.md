@@ -10,7 +10,7 @@ Log today's work into a monthly worklog. For standups and invoicing — not git 
 
 Each project gets its own file. Multiple repos that belong to the same project (e.g., `acme-web`, `acme-api`, `acme-admin` all belong to "acme") feed into a single log.
 
-**Vault-aware**: if the detected project is registered in `~/.config/claudio/vaults.json`, the worklog is written into the vault's `raw/work-logs/<user-slug>/` folder instead of `~/Desktop/`, and a one-line entry is appended to the vault's `wiki/log.md` (single append-only operation log, Karpathy pattern). The per-user subfolder lets multiple teammates share the same vault (e.g. via a shared git remote) without overwriting each other's worklogs. Projects without a vault keep writing to the Desktop.
+**Vault-aware**: if the detected project is registered in `~/.config/claudio/vaults.json`, the worklog is written into the vault's `raw/work-logs/<user-slug>/` folder instead of `~/Desktop/`. The per-user subfolder lets multiple teammates share the same vault (e.g. via a shared git remote) without overwriting each other's worklogs. Projects without a vault keep writing to the Desktop.
 
 ## Arguments
 
@@ -174,6 +174,7 @@ Each entry should be:
 - **Include PR references** when relevant
 - **Mention people** when collaboration happened
 - **Note blockers**
+- **End the day with an `Open:` block** when work is still open at session end: at most five sub-bullets, each naming the thread, who or what it's blocked on, and the next action (e.g. `- HPY-1234: waiting on Nick to apply the migration; then verify on staging`). It is that day's snapshot for the next session to pick up; live status stays in the tracker, and earlier days' `Open:` blocks are never edited. Omit it when nothing is open.
 
 #### Grouping Related Work
 
@@ -206,29 +207,15 @@ Standalone items stay flat. Aim for 3-6 top-level entries per day.
 
 **If the file exists** — read it and:
 
-1. **If today's date heading already exists**: Append new bullets under it (skip duplicates by checking ticket IDs and PR numbers).
+1. **If today's date heading already exists**: Append new bullets under it, above that day's `Open:` block (skip duplicates by checking ticket IDs and PR numbers). Then replace the block with the current snapshot: drop threads that are now done, add new ones. Each day keeps at most one `Open:` block, always last.
 
 2. **If today's date heading doesn't exist**: Insert a new day heading + bullets **immediately after the `# Title` line** (before all other day entries). This keeps newest entries at the top.
 
 **Never modify or rewrite previous days' entries.**
 
-### Step 5.5: Update the Vault Log (vault projects only)
-
-If the worklog was written into a vault, append a one-line entry to the vault's operation log at `{vault-path}/wiki/log.md` (single append-only file, Karpathy pattern).
-
-```bash
-TODAY=$(date "+%Y-%m-%d")           # e.g. 2026-05-23
-echo "" >> "$VAULT/wiki/log.md"
-echo "## [$TODAY] worklog | $PROJECT | $USER_SLUG | $N items logged" >> "$VAULT/wiki/log.md"
-```
-
-The slug is included so a shared vault's log reflects who wrote what. Don't summarize the bullets here — the worklog file itself has the detail. The log entry is just bookkeeping so the vault's lifecycle reflects the write.
-
-If `$VAULT/wiki/log.md` doesn't exist, the vault wasn't fully scaffolded; skip this step silently (the worklog write itself still happened).
-
 ### Step 5.7: Sync the vault to its remote (git-backed vaults only)
 
-If the worklog went into a vault (`$VAULT` is set) and that vault is a git repo with an `origin` remote, commit and push what you just wrote (the worklog file, any archived files from Step 3.5, and the `wiki/log.md` line), auto-resolving conflicts by **union-merge**. This keeps a shared vault in sync across machines/teammates with no manual git step. The vault is its own repo, separate from any code repo, and is meant to be synced continuously, so **push it without asking** (this does not affect code-repo push approvals). Skip silently for the Desktop fallback (`$VAULT` empty) or a vault with no remote.
+If the worklog went into a vault (`$VAULT` is set) and that vault is a git repo with an `origin` remote, commit and push what you just wrote (the worklog file and any archived files from Step 3.5), auto-resolving conflicts by **union-merge**. This keeps a shared vault in sync across machines/teammates with no manual git step. The vault is its own repo, separate from any code repo, and is meant to be synced continuously, so **push it without asking** (this does not affect code-repo push approvals). Skip silently for the Desktop fallback (`$VAULT` empty) or a vault with no remote.
 
 <!-- Copy of the vault git-sync block — canonical lives in vault-keeper hard rule 6. Keep in sync (see repo CLAUDE.md "Shared vault plumbing"). -->
 ```bash
