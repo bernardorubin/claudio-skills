@@ -26,7 +26,7 @@ claudio-skills/                       # repo folder; the plugin inside is named 
 
 - **Marketplace name**: `claudio` (set in `.claude-plugin/marketplace.json`)
 - **GitHub identifier**: `bernardorubin/claudio-skills` (used in `/plugin marketplace add`)
-- **Plugins**: `claudio` — bundles 34 skills (no commands) and one hooks module carrying two mods. The `pr-review` skill itself supports three modes: PR review, local diff review, and full-repo audit. Also `slack-drafts-mobile` (`plugins/slack-drafts-mobile/`): an optional mod plus a setup skill and a phone page, a small Vercel app (`app/`) on the user's own Vercel account (the Artifact page was removed in 0.5); it shares only the drafts folder with claudio. Keep each plugin's `version` in sync with its marketplace entry.
+- **Plugins**: `claudio` — bundles 35 skills (no commands) and one hooks module carrying two mods. The `pr-review` skill itself supports three modes: PR review, local diff review, and full-repo audit. Also `slack-drafts-mobile` (`plugins/slack-drafts-mobile/`): an optional mod plus a setup skill and a phone page, a small Vercel app (`app/`) on the user's own Vercel account (the Artifact page was removed in 0.5); it shares only the drafts folder with claudio. Keep each plugin's `version` in sync with its marketplace entry.
 - **Install path** (after `/plugin install`): `~/.claude/plugins/cache/claudio/claudio/<version>/`
 
 When users update the marketplace and reinstall, the harness pulls from `main` of this repo via the `git-subdir` source defined in `marketplace.json`.
@@ -86,7 +86,7 @@ The agent becomes invocable via the Task tool as `subagent_type: claudio:<name>`
 - **README is the source of truth** for what each skill does — keep it in sync when behavior changes.
 - **Single source of truth**: skill files live ONLY here. The user's `~/.claude/commands/` and `~/.claude/skills/` should not contain copies of anything bundled in `claudio` (avoids drift).
 - **Config paths**: shared config lives under `~/.config/claudio/` (e.g., `vaults.json` for the vault registry). Env-var overrides are prefixed `CLAUDIO_*` (e.g., `$CLAUDIO_VAULT_USER`).
-- **Shared vault plumbing is intentionally duplicated** so each skill stays self-contained. Two blocks: the vault-registry resolver (canonical: `vault-keeper` Step 1; copies in save-to-vault, vault-resolve-conflicts, save-session-to-worklog) and the git-sync/union-merge block (canonical: `vault-keeper` hard rule 6; copies in save-to-vault Step 6, save-session-to-worklog Step 5.7). Every copy carries an HTML-comment marker. When editing either block, edit the canonical first and propagate to every marked satellite in the same change.
+- **Shared vault plumbing is intentionally duplicated** so each skill stays self-contained. Two blocks: the vault-registry resolver (canonical: `vault-keeper` Step 1; copies in save-to-vault, vault-resolve-conflicts, save-session-to-worklog, vault-cleanup) and the git-sync/union-merge block (canonical: `vault-keeper` hard rule 6; copies in save-to-vault Step 6, save-session-to-worklog Step 5.7, vault-cleanup Step 7). Every copy carries an HTML-comment marker. When editing either block, edit the canonical first and propagate to every marked satellite in the same change.
 
 ## Versioning
 

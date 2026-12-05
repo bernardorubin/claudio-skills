@@ -143,7 +143,7 @@ Walk the wiki and report (don't auto-fix):
 - **Format violations**: missing frontmatter, missing summary, wrong filename casing
 - **Index drift**: pages that exist but aren't in `index.md`, or index entries pointing to nonexistent pages
 
-Report as a numbered list with suggested fixes.
+Report as a numbered list with suggested fixes. Lint only reports; to apply the fixes and prune, use the `vault-cleanup` skill.
 
 ## Step 4 — Hard rules (apply across all modes)
 

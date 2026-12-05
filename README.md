@@ -51,6 +51,7 @@ Everything is a **skill** — no `claudio:` prefix needed when invoking. Skills 
 | `/save-to-vault` | "save whatever's valuable from this session", "dump this session to the wiki", "file everything worth keeping" — deliberate whole-session sweep |
 | `/vault-init` | "init a vault here", "set up a knowledge vault", "scaffold the wiki" |
 | `/vault-resolve-conflicts` | "resolve vault conflicts", "union merge the vault" |
+| `/vault-cleanup` | "clean up the vault", "vault cleanup", "prune the wiki" — fixes the mechanical lint, strips status that crept in, corrects stale claims, and asks before pruning, merging or archiving a page |
 | `/git-ac` | "commit but don't push", "stage and commit locally" |
 | `/git-pull-reapply` | "pull and reapply", "safe pull", "rebase from remote" |
 | `/save-session-to-worklog` | "save this session", "log to worklog", "update my standup notes" |
