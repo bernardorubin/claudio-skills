@@ -141,7 +141,7 @@ Walk the wiki and report (don't auto-fix):
 - **Contradictions**: claims that conflict between pages
 - **Stale claims**: facts where `last_updated` is older than newer sources cited in the same page
 - **Format violations**: missing frontmatter, missing summary, wrong filename casing
-- **Index drift**: pages that exist but aren't in `index.md`, or index entries pointing to nonexistent pages
+- **Index drift**: pages that exist but aren't in `index.md`, or index entries pointing to nonexistent pages (folders the vault keeps out of the index on purpose, such as `archive/`, don't count)
 
 Report as a numbered list with suggested fixes. Lint only reports; to apply the fixes and prune, use the `vault-cleanup` skill.
 

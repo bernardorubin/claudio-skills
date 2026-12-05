@@ -7,7 +7,7 @@ description: >-
   Triggers on "clean up the vault", "vault cleanup", "tidy the wiki", "prune the vault",
   "run the vault cleanup", "/vault-cleanup". Run by hand, never on a schedule. For a
   report with no fixes, use vault-keeper's lint mode ("lint the wiki").
-allowed-tools: Read, Write, Edit, Agent, Bash(jq:*), Bash(cat:*), Bash(test:*), Bash(ls:*), Bash(date:*), Bash(grep:*), Bash(find:*), Bash(git:*), Bash(python3:*), Bash(jira-curl:*)
+allowed-tools: Read, Write, Edit, Agent, Bash(jq:*), Bash(cat:*), Bash(test:*), Bash(ls:*), Bash(date:*), Bash(grep:*), Bash(find:*), Bash(git:*), Bash(python3:*), Bash(sort:*), Bash(jira-curl:*)
 ---
 
 # Vault Cleanup
@@ -17,6 +17,10 @@ reports, this skill **fixes what is safe to fix** and **asks before anything des
 It is run by hand when the user wants it; nothing schedules it.
 
 Scope is `wiki/` only. Never touch `raw/` (worklogs live there).
+
+`$SKILL_DIR` below is this skill's directory (the one holding this SKILL.md). `$VAULT` is
+the path Step 1 resolves; shell state doesn't carry between calls, so substitute the
+literal path in later commands.
 
 ## Arguments
 
@@ -46,28 +50,41 @@ procedure and wins** wherever it differs from the steps below (which tracker to 
 which folders stay out of the index, what counts as status). The steps here are the
 default for a vault that doesn't spell one out.
 
-Find the last cleanup: the newest `lint` entry in `{vault}/wiki/log.md`. Its date is the
-"since" for Steps 4 and 5. No such entry means a first cleanup: cover the whole wiki.
+Find the last cleanup: the newest `lint` entry in `{vault}/wiki/log.md` that mentions a
+cleanup (`grep '^## \[.*\] lint .*cleanup' "$VAULT/wiki/log.md" | tail -1`); a plain lint
+report doesn't count. Its date is the "since" for Steps 4 and 5. No such entry means a
+first cleanup: cover the whole wiki.
 
 ## Step 3 — Mechanical fixes
 
+**Start from a clean tree**, so every fix is one `git diff` away from review and one
+`git checkout` away from undone: if `git -C "$VAULT" status --porcelain` prints anything,
+commit it first (`vault: pre-cleanup snapshot`). For a vault that isn't a git repo, say so
+and ask before running `--fix`.
+
 Use the vault's own `scripts/vault_maintain.py` if it has one (it carries that vault's
-tweaks); otherwise the copy bundled with this skill, at `scripts/vault_maintain.py` next
-to this file:
+tweaks and finds its own `wiki/`; run it with the flags the vault's `CLAUDE.md` gives).
+Otherwise use the copy bundled with this skill:
 
 ```bash
 if [ -f "$VAULT/scripts/vault_maintain.py" ]; then
-  python3 "$VAULT/scripts/vault_maintain.py" --fix
+  python3 -I "$VAULT/scripts/vault_maintain.py" --fix
 else
-  python3 "$SKILL_DIR/scripts/vault_maintain.py" --wiki "$VAULT/wiki" --fix   # SKILL_DIR = this skill's base directory
+  python3 -I "$SKILL_DIR/scripts/vault_maintain.py" --wiki "$VAULT/wiki" --fix
 fi
 ```
+
+Run it once without `--fix` first and read what it would drop or rewrite; with `--dry`,
+stop there.
 
 It quotes invalid YAML frontmatter, unlinks `[[links]]` to pages that don't exist, rewrites
 each index entry from its page's `summary:` (one short line), drops duplicate and dead
 entries, and adds missing pages. Pass `--unlisted tickets,archive` (bundled copy) when the
-vault's rules keep those folders out of the index. Read its report: collisions, missing
-frontmatter or summaries, and orphans are yours to judge in Step 5.
+vault's rules keep those folders out of the index. An entry whose page has no `summary:`
+keeps its hand-written text. Read its report: it names every index entry it dropped or
+rewrote, and collisions, missing frontmatter or summaries, and orphans are yours to judge
+in Step 5. If it dropped or unlinked something that should have stayed, restore it from
+`git -C "$VAULT" diff` before going on.
 
 ## Step 4 — Strip status that crept back in
 
@@ -110,7 +127,7 @@ Look for:
 List each with its reason and where its durable facts would go, as a numbered list, and
 **wait for the user's yes**. Never delete, merge or archive on your own. On a yes: fold
 the durable facts into the right concept, playbook or integration page first, then
-delete or `git mv` the page. An archived page gets
+`git rm` the page or `git mv` it into `wiki/archive/`. An archived page gets
 `> **Archived YYYY-MM-DD**: <what was retired>. History, not current guidance.` under its H1.
 
 ## Step 7 — Close out
