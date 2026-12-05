@@ -1,0 +1,8 @@
+[
+  {"query": "clean up the vault", "should_trigger": true},
+  {"query": "run the vault cleanup, it's been a few weeks", "should_trigger": true},
+  {"query": "prune the wiki pages we no longer need", "should_trigger": true},
+  {"query": "lint the wiki and tell me what's stale", "should_trigger": false},
+  {"query": "save this session to the vault", "should_trigger": false},
+  {"query": "resolve the vault merge conflicts", "should_trigger": false}
+]

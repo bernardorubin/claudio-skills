@@ -61,10 +61,10 @@ Create the directory structure:
 
 ```bash
 mkdir -p {vault}/raw/{projects,work-logs,archive/projects}
-mkdir -p {vault}/wiki/{people,projects,integrations,concepts,playbooks,tickets,sources}
+mkdir -p {vault}/wiki/{people,projects,integrations,concepts,playbooks,tickets,sources,archive}
 mkdir -p {vault}/templates
 touch    {vault}/raw/{projects,work-logs,archive,archive/projects}/.gitkeep
-touch    {vault}/wiki/{people,projects,integrations,concepts,playbooks,tickets,sources}/.gitkeep
+touch    {vault}/wiki/{people,projects,integrations,concepts,playbooks,tickets,sources,archive}/.gitkeep
 ```
 
 > **Note on `work-logs/`**: per-user subfolders (`work-logs/<user-slug>/`) and their `archive/` are created lazily by `/save-session-to-worklog` on first use. Don't pre-scaffold them — the active user is unknown at vault-init time.
@@ -106,6 +106,7 @@ wiki/                   ← LLM-maintained markdown
   playbooks/  ← repeatable how-tos (testing, deployment, debugging)
   tickets/    ← major tickets/epics: decisions, gotchas, rationale (never status)
   sources/    ← summary pages for ingested raw/ docs
+  archive/    ← pages for retired systems: history, not guidance (not listed in index.md)
 templates/    ← page templates for new wiki entries
 .obsidian/    ← Obsidian config (don't touch, if used)
 ```
@@ -199,6 +200,10 @@ When asked to lint or audit:
 - Index drift (pages exist but not in `index.md`, or vice versa)
 
 Report as a numbered list. Don't auto-fix — surface and let the user decide.
+
+## Cleanup
+
+Run `/vault-cleanup` by hand every now and then (nothing schedules it). It applies the safe lint fixes, strips status that crept into pages, corrects stale claims in recently changed pages, and lists pages to prune, merge or move to `wiki/archive/`, acting on those only after a yes. Add project-specific cleanup rules here; the skill follows them.
 
 ## Citation rules
 
@@ -403,6 +408,7 @@ wiki/
   playbooks/            ← repeatable how-tos
   tickets/              ← major epics: decisions and gotchas, never status
   sources/              ← summary pages for ingested raw/ docs
+  archive/              ← pages for retired systems (history, not guidance)
 templates/              ← page templates
 ```
 
@@ -422,6 +428,8 @@ templates/              ← page templates
 **Asking a question:** Claude reads `wiki/index.md`, follows the links and answers with citations. New findings get filed back so the next session starts ahead.
 
 **Lint:** ask Claude to lint the wiki for orphans, contradictions, stale claims, missing links and stub pages.
+
+**Cleanup:** run `/vault-cleanup` every now and then. It fixes the lint that is safe to fix and asks before pruning, merging or archiving a page.
 
 ## Worklogs
 

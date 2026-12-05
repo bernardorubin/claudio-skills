@@ -1,6 +1,6 @@
 # claudio
 
-A Claude Code toolkit — **34 skills, no prefix to type**. Shipping pipelines (new app / ticket / release), code reviews (PR / local / full-repo audit), git workflow, Claude meta tasks, external integrations, and per-project knowledge vaults.
+A Claude Code toolkit — **35 skills, no prefix to type**. Shipping pipelines (new app / ticket / release), code reviews (PR / local / full-repo audit), git workflow, Claude meta tasks, external integrations, and per-project knowledge vaults.
 
 > **Heads up**: examples throughout use placeholder names — `acme`/`beacon` projects, `acme`/`work` Jira instances, `ACME-####` ticket prefixes. They're illustrative; the plugin works for any project. Two spots hold config you replace with your own: the **Project Map** in `/save-session-to-worklog` and the vault registry under `~/.config/claudio/vaults.json`.
 
@@ -161,6 +161,14 @@ Auto-resolve merge/stash conflicts in vault markdown by keeping BOTH the incomin
 
 ```
 /vault-resolve-conflicts
+```
+
+### `/vault-cleanup`
+A maintenance pass over the vault's `wiki/`, run by hand when you want it (nothing schedules it). Where `vault-keeper`'s lint mode only reports, this fixes what is safe and asks before anything destructive: it runs the mechanical fixes (invalid YAML, links to missing pages, index entries rewritten from each page's `summary:`, dead and duplicate entries dropped), strips status that crept back into pages, reviews the pages changed since the last cleanup for stale claims (verifying against the code or tracker before changing one), then lists closed-ticket pages with nothing durable, pages about retired systems and near-duplicates as prune, archive or merge candidates and waits for your yes. Ends with one `lint` line in `wiki/log.md`, a commit and a push. A vault's own cleanup section in its `CLAUDE.md` wins over the defaults, as does its own `scripts/vault_maintain.py` over the bundled one. Never touches `raw/`.
+
+```
+/vault-cleanup            # fix, then ask about candidates
+/vault-cleanup --dry      # report only, change nothing
 ```
 
 ### `/vault-keeper`
