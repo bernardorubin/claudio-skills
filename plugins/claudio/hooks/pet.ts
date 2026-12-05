@@ -124,8 +124,15 @@ const BASH_POSES: [RegExp, Mascot][] = [
   [/\b(test|vitest|jest|pytest)\b/, 'testing'],
 ]
 
-// The terminal pet's activity as a pose: a tool's, or between tools a claudio skill's scene.
-const POSES: Partial<Record<Activity, Mascot>> = {
+// The terminal pet's activity as a pose: a tool's, or between tools play or a claudio skill's scene.
+const POSES: Record<Activity, Mascot> = {
+  think: 'thinking',
+  basketball: 'thinking',
+  soccer: 'thinking',
+  weights: 'thinking',
+  jumprope: 'thinking',
+  build: 'using-tool',
+  send: 'using-tool',
   read: 'reading',
   search: 'searching-web',
   browse: 'searching-web',
@@ -150,7 +157,7 @@ export const mascotOf = (m: MascotInput): Mascot => {
     if (m.flash === 'error') return 'error'
     if (m.tool === 'Bash') return BASH_POSES.find(([re]) => re.test(m.command ?? ''))?.[1] ?? 'running-commands'
     if (m.tool !== null && /^(Grep|Glob|LS)$/.test(m.tool)) return 'searching-code'
-    return POSES[m.look.activity] ?? (m.tool === null ? 'thinking' : 'using-tool')
+    return POSES[m.look.activity]
   }
   if (m.typing) return 'typing'
   if (m.flash === 'greeting' || m.flash === 'done') return m.flash
@@ -165,9 +172,11 @@ const CROP = { x: -10, y: 0, w: 232, h: 172 }
 const MASCOT_H = 36
 export const mascotPx = { width: Math.round((MASCOT_H * CROP.w) / CROP.h), height: MASCOT_H }
 
-// Only the root's viewBox and fixed size change; the artwork is as published.
+// The artwork stays as published: only the root's viewBox and fixed size change, and the CSS
+// drops its `[data-state]` selector part, since the band's Svg strips that attribute and no
+// rule would match, leaving every frame drawn at once and nothing animating.
 export const mascotSvg = (raw: string) =>
-  raw.replace(/<svg\b[^>]*>/, tag =>
+  raw.replace(/\.cm-root\[data-state="[^"]*"\]/g, '.cm-root').replace(/<svg\b[^>]*>/, tag =>
     tag.replace(/\sviewBox="[^"]*"/, ` viewBox="${CROP.x} ${CROP.y} ${CROP.w} ${CROP.h}"`).replace(/\s(width|height)="[^"]*"/g, ''),
   )
 

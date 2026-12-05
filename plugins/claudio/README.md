@@ -391,7 +391,7 @@ Claude's pixel mascot on the band's right edge, showing at a glance what Claude 
 
   Between tools it thinks, and a tool that fails shows an error for 3 seconds.
 - **Skills**: while a claudio skill runs, the gap between its tools shows its pose instead of thinking. `/promote-to-prod` and `/cut-release` launch a rocket, `/investigate` thinks it through, and the other claudio skills with a scene wear the wizard hat. It catches the skill however it starts, keeps it through helper skills, and drops it when the turn ends.
-- **Your turn**: a celebration for 5 seconds after each turn and a greeting when the session starts, then idle. It shows typing while you write a message, "context nearly full" past 60% context, a coffee break past 75% of the 5-hour window, and falls asleep after an hour.
+- **Your turn**: a celebration for 5 seconds after each answered turn and a greeting when the session starts, then idle. In that order it shows typing while you write a message, "context nearly full" past 60% context, a coffee break past 75% of the 5-hour window, or sleep from an hour after the last turn ended (or after the session started).
 - **Needs you**: waiting for you while a permission dialog, a question (AskUserQuestion) or a plan to approve (ExitPlanMode) waits.
 - **Compacting**: tidying up while the conversation is compacted.
 - **Update me**: on your turn while a newer claudio is published, `claudio X is out: run /update-claudio, or turn on auto-update in /plugin` shows under "Your turn".

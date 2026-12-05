@@ -251,16 +251,24 @@ const mascots = new Map<Mascot, string>()
 const mascotSource = async ($: EngineInterface, pose: Mascot) => {
   const held = mascots.get(pose)
   if (held !== undefined) return held
-  const raw = await $.fs.read(`${$.plugin.root}/hooks/mascot/${pose}.svg`).catch(() => null)
-  if (typeof raw !== 'string' || !raw.startsWith('<svg')) return null
+  const path = `${$.plugin.root}/hooks/mascot/${pose}.svg`
+  const raw = await $.fs.read(path).catch((err: unknown) => String(err))
+  // Svg takes at most 131072 characters; a bigger source would fail the whole band, not just the pet
+  if (!/<svg\b/.test(raw.slice(0, 512)) || raw.length > 131_072) {
+    $.ui.log(`claudio pet: ${path} not drawn (${raw.slice(0, 80)})`, { to: 'debug' })
+    return null
+  }
   const svg = mascotSvg(raw)
   mascots.set(pose, svg)
   return svg
 }
 
-// ponytail: steps the terminal's text sprite; the desktop's Svg animates itself and never reads it
+// ponytail: the tick steps the terminal's text sprite; the desktop's Svg animates itself and never reads it
 const startPet = async ($: EngineInterface) => {
   $.clock.every(500, () => void update($, petTick, n => n + 1))
+  // a session that never finishes a turn sleeps an hour after it starts
+  const now = await $.clock.now()
+  await update($, endedAt, n => (n === 0 ? now : n))
   await flashFor($, 'greeting', 5_000)
 }
 
@@ -295,7 +303,8 @@ export const register: Register = (on, options) => {
   }).catch(() => ({ text: 'The drafts pane could not be opened from this session.' })) // never leave the command unanswered
 
   // The one unmatched tool.call hook the engine allows, for both mods. The pet:
-  // the running tool picks its prop, a question or a plan to approve blocks until
+  // the running tool (and a Bash call's command) picks its pose, a failed one flashes
+  // an error, a question or a plan to approve blocks until
   // its call resolves, and any call clears a permission dialog's block on its
   // tool. Slack drafts: a draft written
   // by any tool (Write, Edit, a Bash heredoc) refreshes the list, and a new or
@@ -314,7 +323,7 @@ export const register: Register = (on, options) => {
     let ran
     try {
       ran = await next(e)
-      if (showPet && ran.isError === true) await flashFor($, 'error', 3_000)
+      if (showPet && ran.isError === true && e.agentId === undefined) await flashFor($, 'error', 3_000)
     } finally {
       if (showPet) {
         await unblock($, e.tool)
@@ -432,10 +441,11 @@ export const register: Register = (on, options) => {
       if (e.agentId === undefined) {
         await unblock($)
         if ((await read($, runningSkill)) !== null) await update($, runningSkill, () => null)
-        await setTyping($, false)
+        // a draft typed ahead during the turn is still there
+        await setTyping($, (await $.prompt.read().catch(() => ({ text: '' }))).text.trim() !== '')
         const now = await $.clock.now()
         await update($, endedAt, () => now)
-        await flashFor($, 'done', 5_000)
+        if (e.reason === 'answer') await flashFor($, 'done', 5_000)
       }
       return next(e)
     })
@@ -582,7 +592,7 @@ export const register: Register = (on, options) => {
                 )}
               </Box>
               {Svg && source !== null ? (
-                <Svg source={source} alt={`Claude: ${caption}${note === '' ? '' : `. ${note}`}`} {...mascotPx} isInteractive />
+                <Svg source={source} alt={`Claude mascot: ${/<title>([^<]*)<\/title>/.exec(source)?.[1] ?? pose}`} {...mascotPx} isInteractive />
               ) : (
                 <Text color={petColor(mood, look.angry)}>{petFrame(mood, look, tick)}</Text>
               )}

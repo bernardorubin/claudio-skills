@@ -128,11 +128,12 @@ test('each tool, command and skill picks its pose, in priority order', async () 
 
 test('crops the frame to the character and leaves the artwork alone', async () => {
   const raw =
-    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="-20 -40 240 220" width="240" height="220" class="cm-root"><style>.a{}</style><rect x="0" y="0" width="10" height="10"/></svg>'
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="-20 -40 240 220" width="240" height="220" class="cm-root" data-state="idle"><style>.cm-root[data-state="idle"] .cm-frame-0 { animation: a 1s; }</style><rect x="0" y="0" width="10" height="10"/></svg>'
   const out = mascotSvg(raw)
   expect(out).toContain('viewBox="-10 0 232 172"')
   expect(out).not.toContain('width="240"')
-  expect(out).toContain('<style>.a{}</style><rect x="0" y="0" width="10" height="10"/>')
+  // the band's Svg strips data-state, so the rules must not depend on it
+  expect(out).toContain('<style>.cm-root .cm-frame-0 { animation: a 1s; }</style><rect x="0" y="0" width="10" height="10"/>')
   expect(mascotPx).toEqual({ width: 49, height: 36 })
 })
 
@@ -157,11 +158,9 @@ const startBand = async ($: Engine, on: On) => {
   await $.session.start({ cwd: '/Users/test', surface: 'desktop', isInteractive: true })
 }
 
-test('greets, shows a skill between its tools until the turn ends, then done, then sleeps', { options: { pet: true } }, async ($, on) => {
+test('greets, shows a skill between its tools until the turn ends, then done', { options: { pet: true } }, async ($, on) => {
   const clock = mock.clock(on)
   mascotFiles(on)
-  // the usage snapshot's minute tick is what redraws the band into sleep
-  on('session.usage', () => ({ value: { startedAt: 0, context: { tokens: 1_000, window: 100_000, percent: 1 }, rateLimits: [] } }))
   on('skill.prompt', ($, e) => ({ text: e.text }))
   on('turn.complete', () => ({ text: '' }))
   await startBand($, on)
@@ -182,7 +181,21 @@ test('greets, shows a skill between its tools until the turn ends, then done, th
   expect(await poseOf($, false)).toBe('done')
   await clock.advance(5_000)
   expect(await poseOf($, false)).toBe('idle')
-  // it falls asleep at the first minute tick an hour after the turn ended
+  // an interrupted turn ends without the celebration
+  await $.turn.complete({ answer: '', durationMs: 0, isAborted: true, turnId: 't2', reason: 'aborted' })
+  expect(await poseOf($, false)).toBe('idle')
+})
+
+// its own test: an hour on the mock clock fires every tick on the way, which takes a while
+test('falls asleep an hour after the turn ended', { options: { pet: true } }, async ($, on) => {
+  const clock = mock.clock(on)
+  mascotFiles(on)
+  // the usage snapshot's minute tick is what redraws the band into sleep
+  on('session.usage', () => ({ value: { startedAt: 0, context: { tokens: 1_000, window: 100_000, percent: 1 }, rateLimits: [] } }))
+  on('turn.complete', () => ({ text: '' }))
+  await startBand($, on)
+  await clock.advance(60_000)
+  await $.turn.complete({ answer: '', durationMs: 0, isAborted: false, turnId: 't1', reason: 'answer' })
   await clock.advance(3_600_000 - 60_000)
   expect(await poseOf($, false)).toBe('idle')
   await clock.advance(120_000)
@@ -211,6 +224,9 @@ test('acts out the running command, and flashes an error when a tool fails', { o
   expect(await poseOf($, true)).toBe('committing')
   finish()
   await call
+  expect(await poseOf($, true)).toBe('thinking')
+  // a subagent's failed tool stays off the main band
+  await $.tool.call({ tool: 'Bash', command: 'false', agentId: 'a1' })
   expect(await poseOf($, true)).toBe('thinking')
   await $.tool.call({ tool: 'Bash', command: 'false' })
   expect(await poseOf($, true)).toBe('error')
