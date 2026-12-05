@@ -311,6 +311,23 @@ test('points at the Pet option once while it is off', async ($, on) => {
   expect(toasts.filter(t => t.includes('Pet option')).length).toBe(1)
 })
 
+test('on a narrow band past 60% context, the pet stays with the short caption', { options: { pet: true, usageBars: true } }, async ($, on) => {
+  mock.clock(on)
+  mascotFiles(on)
+  on('session.usage', () => ({
+    value: { startedAt: 0, context: { tokens: 720_000, window: 1_000_000, percent: 72 }, rateLimits: [] },
+  }))
+  await startBand($, on)
+  const narrow = { ...BAND(false), props: { ...BAND(false).props, bodyColumns: 100 } }
+  const band = await $.ui.mount({ plugin: 'claudio', surface: 'desktop', ...narrow })
+  expect(await band.find({ type: 'Text', text: 'Your turn' })).toBeDefined()
+  expect(await band.find({ type: 'Text', text: 'Context 72% full: try /compact or /clear' })).toBeUndefined()
+  // the usage meters are Svgs too; the pet is the one with the mascot's alt text
+  const svgs = await band.findAll({ type: 'Svg' })
+  expect(svgs.some(svg => String(svg.props.alt).startsWith('Claude mascot'))).toBe(true)
+  await band.unmount()
+})
+
 test('reads the context with the usage bars off, and draws the hint', { options: { pet: true } }, async ($, on) => {
   mock.clock(on)
   on('session.usage', () => ({

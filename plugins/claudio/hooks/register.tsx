@@ -553,10 +553,14 @@ export const register: Register = (on, options) => {
       const newer = mood === 'waiting' ? await read($, outdated) : null
       const note = newer === null ? '' : updateNote(newer)
       const look = { ...lookOf(ctxPct, snapped?.fiveHour?.percentUsed ?? 0, tool, played, skill === null ? null : signatureOf(skill)), angry: note !== '' }
-      const caption = mood === null ? '' : captionOf(mood, ctxPct)
+      // With the usage bars beside it, the pet needs 70 columns plus its longest line. On a narrow band
+      // the long "Context N% full" caption and the update note give way first, then the pet.
+      const fits = (...lines: string[]) => s === null || e.props.bodyColumns >= 70 + Math.max(0, ...lines.map(l => l.length))
+      const fullCaption = mood === null ? '' : captionOf(mood, ctxPct)
+      const caption = mood === null || fits(fullCaption) ? fullCaption : captionOf(mood, 0)
+      const shownNote = fits(caption, note) ? note : ''
       const captionColor = mood === 'blocked' ? petColor(mood) : caption.includes('/compact') ? tone(ctxPct, 40, 60, 85) : undefined
-      // ponytail: the pet gives way when the band is too narrow for both
-      const petFits = mood !== null && (s === null || e.props.bodyColumns >= 70 + Math.max(caption.length, note.length))
+      const petFits = mood !== null && fits(caption, shownNote)
       // read only on the terminal, so the desktop's band never redraws on the tick
       const tick = petFits && Svg === null ? await read($, petTick) : 0
       let pose: Mascot | null = null
@@ -585,9 +589,9 @@ export const register: Register = (on, options) => {
                 <Text bold={captionColor !== undefined} color={captionColor} dimColor={captionColor === undefined}>
                   {caption}
                 </Text>
-                {note !== '' && (
+                {shownNote !== '' && (
                   <Text bold color={petColor(mood, true)}>
-                    {note}
+                    {shownNote}
                   </Text>
                 )}
               </Box>
