@@ -396,7 +396,7 @@ Claude's pixel mascot on the band's right edge, showing at a glance what Claude 
 - **Compacting**: tidying up while the conversation is compacted.
 - **Update me**: on your turn while a newer claudio is published, `claudio X is out: run /update-claudio, or turn on auto-update in /plugin` shows under "Your turn".
 
-On your turn past 60% context it also says `Context N% full: try /compact or /clear`. The terminal's text sprite (`( •_•)📖`, `(=‿=)z`) grows with the context, tires near the 5-hour limit and frowns under 💢 when an update is out.
+On your turn past 60% context it also says `Context N% full: try /compact or /clear`, when the band has room; on a narrow band it keeps "Your turn" so the pet stays. The terminal's text sprite (`( •_•)📖`, `(=‿=)z`) grows with the context, tires near the 5-hour limit and frowns under 💢 when an update is out.
 
 Desktop draws an animated SVG (still under reduced motion); the terminal draws its one-row text sprite stepping every half second. It shows with or without the usage bars, and gives way when the band is too narrow for both. An approved command keeps "Needs you" until it finishes, since no event marks the moment a dialog is approved. Off by default: turn on the **Pet** option in `/config`, or set `pluginConfigs["claudio@claudio"].options.pet` to `true`. While it's off, one toast per install points at it, since an update skips the install screen that lists new options.
 
