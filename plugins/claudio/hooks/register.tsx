@@ -598,31 +598,38 @@ export const register: Register = (on, options) => {
         const isOpen = open.includes(r.id)
         return (
           <Box key={`row-${r.id}`} flexDirection="column">
-            <Button key={`toggle-${r.id}`} plain onPress={() => void toggleOpen($, r.id)}>
-              <Box gap={1} alignItems="flex-start">
-                <Box flexShrink={0} gap={1}>
-                  <Text color="text-muted">{isOpen ? '▾' : '▸'}</Text>
-                  {r.tag !== undefined && (
-                    <Text size="caption" color="text-muted">
-                      {r.tag}
-                    </Text>
-                  )}
-                  <Text color="text-accent">{r.label}</Text>
-                </Box>
-                <Box flexGrow={1} flexShrink={1} minWidth={0}>
-                  <Text wrap={isOpen ? 'wrap' : 'truncate-end'} weight={isOpen ? 'medium' : 'regular'}>
-                    {isOpen ? r.title.split('\n')[0] : r.title}
+            {/* a Button holds only strings and Text, so the row's layout sits around it */}
+            <Box gap={1} alignItems="flex-start">
+              <Box flexGrow={1} flexShrink={1} minWidth={0}>
+                <Button key={`toggle-${r.id}`} plain onPress={() => void toggleOpen($, r.id)}>
+                  {[
+                    <Text key="caret" color="text-muted">
+                      {isOpen ? '▾ ' : '▸ '}
+                    </Text>,
+                    ...(r.tag === undefined
+                      ? []
+                      : [
+                          <Text key="tag" size="caption" color="text-muted">
+                            {`${r.tag} `}
+                          </Text>,
+                        ]),
+                    <Text key="label" color="text-accent">
+                      {`${r.label} `}
+                    </Text>,
+                    <Text key="title" wrap={isOpen ? 'wrap' : 'truncate-end'} weight={isOpen ? 'medium' : 'regular'}>
+                      {r.title}
+                    </Text>,
+                  ]}
+                </Button>
+              </Box>
+              {r.right !== '' && (
+                <Box flexShrink={0}>
+                  <Text size="caption" tabular color="text-muted">
+                    {r.right}
                   </Text>
                 </Box>
-                {r.right !== '' && (
-                  <Box flexShrink={0}>
-                    <Text size="caption" tabular color="text-muted">
-                      {r.right}
-                    </Text>
-                  </Box>
-                )}
-              </Box>
-            </Button>
+              )}
+            </Box>
             {isOpen && (
               <Box flexDirection="column" gap={1} paddingLeft={3} paddingBottom={1}>
                 {r.details}
