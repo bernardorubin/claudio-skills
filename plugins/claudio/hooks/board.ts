@@ -38,6 +38,28 @@ export const parseIssues = (json: string): BoardIssue[] =>
     url: `${new URL(i.self).origin}/browse/${i.key}`,
   }))
 
+export const TRACKER_LISTS = ['inProgress', 'toDo', 'blocked', 'handedOff'] as const
+
+// What a tracker command prints for a list: a JSON array of
+// { key, summary, status, assignee?, url, updated (ISO date or ms), blockedBy? }.
+export const parseTrackerList = (stdout: string): BoardIssue[] => {
+  const raw: unknown = JSON.parse(stdout.trim() === '' ? '[]' : stdout)
+  if (!Array.isArray(raw)) throw new Error('it printed no JSON array')
+  const text = (v: unknown) => (typeof v === 'string' ? v : typeof v === 'number' ? String(v) : '')
+  return raw
+    .filter((i): i is Record<string, unknown> => typeof i === 'object' && i !== null)
+    .map(i => ({
+      key: text(i.key),
+      summary: text(i.summary),
+      status: text(i.status),
+      assignee: text(i.assignee) || null,
+      blockedBy: Array.isArray(i.blockedBy) ? i.blockedBy.map(text).filter(Boolean) : [],
+      updated: typeof i.updated === 'number' ? i.updated : Date.parse(text(i.updated)) || 0,
+      url: text(i.url),
+    }))
+    .filter(i => i.key !== '')
+}
+
 type GhPr = { number: number; title: string; url: string; isDraft: boolean; updatedAt: string; repository: { nameWithOwner: string } }
 
 export const parsePrs = (json: string): BoardPr[] =>
@@ -90,7 +112,10 @@ export const STALE_MS = 30 * 86_400_000
 
 // The project's board settings: the longest folder in `projects` that holds `cwd`, else the
 // file's top level (one project, as the first version wrote it).
-export type BoardProject = { jiraInstance?: string; githubOwners?: string[]; boardUrl?: string; boardName?: string; slackWorkspace?: string; people?: string[] }
+// A tracker other than Jira is a command the board runs once per list, with the list's name as its
+// last argument (inProgress, toDo, blocked, handedOff); /board-setup writes it.
+export type BoardTracker = { name: string; command: string }
+export type BoardProject = { jiraInstance?: string; tracker?: BoardTracker; githubOwners?: string[]; boardUrl?: string; boardName?: string; slackWorkspace?: string; people?: string[] }
 export const projectFor = (config: { projects?: Record<string, BoardProject> } & BoardProject, cwd: string): BoardProject | null => {
   const folder = Object.keys(config.projects ?? {})
     .filter(f => cwd === f || cwd.startsWith(f.endsWith('/') ? f : `${f}/`))

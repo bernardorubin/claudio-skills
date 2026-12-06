@@ -1,6 +1,6 @@
 ---
 name: board-setup
-description: Use when the user wants claudio's /board pane set up for the current project, or presses the board's "Set up this project" button. Asks which GitHub owners' PRs to show, which tracker (a jira-curl instance, or none) and which board link to open, then writes the project's entry in ~/.config/claudio/board.json. Triggers on "/board-setup", "set up the board for this project", "configure the board here".
+description: Use when the user wants claudio's /board pane set up for the current project, or presses the board's "Set up this project" button. Asks which GitHub owners' PRs to show, which tracker the tickets come from (Jira through jira-curl, or any other tracker, such as Linear, Asana or GitHub Issues, through a small script it writes and tests), which board link to open and which Slack workspace, then writes the project's entry in ~/.config/claudio/board.json. Triggers on "/board-setup", "set up the board for this project", "configure the board here", "make the board read <tracker>".
 ---
 
 # Board setup
@@ -21,6 +21,9 @@ description: Use when the user wants claudio's /board pane set up for the curren
   }
 }
 ```
+
+A project on another tracker has `"tracker": { "name": "Linear", "command": "~/.config/claudio/board/acme.sh" }`
+in place of `jiraInstance` (Step 3).
 
 This skill writes that entry by asking a few questions, so nobody edits the file by hand. Ask
 them one round at a time, each as a numbered question with lettered options and the recommended
@@ -45,9 +48,34 @@ Offer what was found (all of them recommended), each one alone, and "every repo"
 
 ## Step 3: Which tracker
 
-Run `jira-curl list` and offer each instance, plus "no tracker". If the user names another tool
-(Docket, Linear, GitHub Projects), say the board reads only Jira for now: it will show PRs and
-Slack asks, and the board link in Step 4 can still open that tool.
+Check the repo's `CLAUDE.md` (and any `CLAUDE.local.md`) for the tracker the project uses, then offer:
+each `jira-curl list` instance, the tracker the docs name, "another tracker", and "no tracker" (the
+board then shows PRs and Slack asks only).
+
+**Jira** needs nothing more: set `jiraInstance`.
+
+**Any other tracker** gets a tracker command: a script the board runs once per list, with the list's
+name as its last argument, every few minutes. It must:
+
+- print, for `inProgress`, `toDo`, `blocked` and `handedOff`, a JSON array of
+  `{ "key", "summary", "status", "assignee", "url", "updated", "blockedBy" }`. `key` and `url` are
+  what the row shows and opens (`WEB-12`, the ticket's page), `status` is the tracker's own state
+  name (the board colors blocked, review, QA and in-progress names), `assignee` is a display name or
+  null, `updated` an ISO date or epoch milliseconds, and `blockedBy` (optional) the keys blocking it;
+- mean by the four lists what the Jira board means: tickets assigned to the user that are started
+  (not blocked), not started (in the tracker's order), and blocked, and open tickets the user
+  created or requested that someone else is assigned;
+- print `[]` for a list the tracker can't answer, and exit non-zero with a one-line message on
+  stderr when it fails (the board shows that line);
+- read its credentials where they already live, a keychain item (`security find-generic-password -s <service> -a <account> -w`)
+  or the tool's own CLI login, never written into the script or `board.json`. If the tracker has
+  no stored credentials yet, ask the user to add the keychain item themselves, and stop there.
+
+Write it to `~/.config/claudio/board/<project>.sh` (`chmod +x`), from the tracker's API or CLI as
+the project's docs describe it. [`references/github-issues.sh`](references/github-issues.sh) is a
+worked example for GitHub Issues. Then run each of the four lists and show the user what each
+printed (count, the first key and status) before writing the settings; fix the script until all
+four run. Set `"tracker": { "name": "<Tracker>", "command": "~/.config/claudio/board/<project>.sh" }`.
 
 ## Step 4: The board link
 
@@ -62,7 +90,7 @@ jira-curl <instance> GET /rest/api/3/serverInfo | jq -r .baseUrl
 The link is `<baseUrl>/secure/RapidBoard.jspa?rapidView=<id>`, which Jira redirects to the board
 in either kind of project, and `boardName` is `Jira <board name>` ("Jira Web Board"): the pane's
 button reads "Open Jira Web Board". Without Jira, ask for the URL of the board the team uses (a
-Docket board, a GitHub project) and a short name for it ("Docket board"), or none.
+Linear team, a GitHub project) and a short name for it ("Linear board"), or none.
 
 ## Step 5: Slack workspace and people
 
@@ -87,6 +115,8 @@ Then tell the user to press **Refresh** on the board (or run `/board`) to see it
 
 ## Boundaries
 
-- Writes only `~/.config/claudio/board.json`, and only the one project's entry.
-- Never changes a jira-curl instance or its credentials: if `jira-curl list` shows none and the
-  user wants Jira, point them at `jira-curl init <name>` and stop there.
+- Writes only the one project's entry in `~/.config/claudio/board.json`, and its tracker script in
+  `~/.config/claudio/board/`.
+- Never stores, prints or changes credentials: a jira-curl instance is set up with
+  `jira-curl init <name>`, a keychain item by the user. Point them at the step and stop there.
+- A tracker script only reads: no request that creates, moves or edits a ticket.

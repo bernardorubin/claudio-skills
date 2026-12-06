@@ -1,7 +1,7 @@
 import { expect, mock, test } from 'claude-code/testing'
 
 import type { BoardSnap } from '../types'
-import { ageOf, groupWaiting, mergePeople, ownersFromRemotes, parseIssues, parsePrs, peopleOf, pickerPeople, placeOf, projectFor, waitingRowFromDraft, workspaceOf } from './board'
+import { ageOf, groupWaiting, mergePeople, ownersFromRemotes, parseIssues, parsePrs, parseTrackerList, peopleOf, pickerPeople, placeOf, projectFor, waitingRowFromDraft, workspaceOf } from './board'
 
 const issue = (key: string, status: string, assignee: string | null, extra: object = {}) => ({
   key,
@@ -54,7 +54,8 @@ test('groups what waits on whom, oldest first, and leaves in-progress PRs out', 
     blocked: parseIssues(JSON.stringify({ issues: [issue('HPY-2', 'Blocked', 'Bernardo')] })),
     handedOff: parseIssues(JSON.stringify({ issues: [issue('HPY-3', 'To Do', 'Jose')] })),
     prs: parsePrs(JSON.stringify([pr('acme/web', 12, 'HPY-1: Fix the thing'), pr('acme/api', 3, 'HPY-5: Add the field')])),
-    jiraError: null,
+    trackerName: 'Jira',
+    trackerError: null,
     githubError: null,
     boardUrl: null,
     boardName: null,
@@ -89,7 +90,8 @@ test('drops waiting rows older than 30 days, and picks the project by folder', a
     blocked: [],
     handedOff: parseIssues(JSON.stringify({ issues: [issue('HPY-3', 'To Do', 'Jose')] })),
     prs: [],
-    jiraError: null,
+    trackerName: 'Jira',
+    trackerError: null,
     githubError: null,
     boardUrl: null,
     boardName: null,
@@ -314,5 +316,65 @@ test('a project with no settings still gets a board, from its git remotes, and o
   expect(await ui.find({ type: 'Text', text: 'No tracker yet: set this project up to see its tickets.' })).toBeDefined()
   await ui.press({ key: 'setup' })
   expect(filled).toEqual(['/board-setup'])
+  await ui.unmount()
+})
+
+test('a tracker command prints a JSON array of tickets; anything else is an error', async () => {
+  const rows = parseTrackerList(
+    JSON.stringify([
+      { key: 'WEB-12', summary: 'Fix the cart', status: 'In Progress', assignee: 'Sam', url: 'https://t.example/WEB-12', updated: '2026-12-05T10:00:00Z', blockedBy: ['WEB-9'] },
+      { key: 'WEB-13', summary: 'No assignee', status: 'To Do', url: 'https://t.example/WEB-13', updated: 5 },
+      { summary: 'no key, dropped' },
+    ]),
+  )
+  expect(rows).toEqual([
+    { key: 'WEB-12', summary: 'Fix the cart', status: 'In Progress', assignee: 'Sam', blockedBy: ['WEB-9'], updated: Date.parse('2026-12-05T10:00:00Z'), url: 'https://t.example/WEB-12' },
+    { key: 'WEB-13', summary: 'No assignee', status: 'To Do', assignee: null, blockedBy: [], updated: 5, url: 'https://t.example/WEB-13' },
+  ])
+  expect(parseTrackerList('')).toEqual([])
+  expect(() => parseTrackerList('{"issues":[]}')).toThrow('it printed no JSON array')
+})
+
+test('a project on another tracker reads each list through its command', async ($, on) => {
+  mock.clock(on, { now: Date.parse('2026-12-05T20:00:00Z') })
+  const config = { projects: { '/Users/test/client': { tracker: { name: 'Docket', command: '~/.config/claudio/board/client.sh' }, githubOwners: ['client-org'] } } }
+  const runs: string[][] = []
+  on('env.get', ($, e) => ({ value: e.name === 'HOME' ? '/Users/test' : undefined }))
+  on('fs.read', ($, e) => ({ value: e.path.endsWith('/board.json') ? JSON.stringify(config) : '' }))
+  on('fs.write', () => ({ value: undefined }))
+  on('fs.list', () => ({ value: [] }))
+  on('session.cwd', () => ({ value: '/Users/test/client' }))
+  on('process.run', ($, e) => {
+    runs.push([...e.argv])
+    const command = e.argv[2] ?? ''
+    if (e.argv[0] === '/bin/zsh' && command.endsWith(' inProgress'))
+      return ok(JSON.stringify([{ key: 'WEB-12', summary: 'Fix the cart', status: 'In Progress', url: 'https://t.example/WEB-12', updated: '2026-12-05T10:00:00Z' }]))
+    if (e.argv[0] === '/bin/zsh' && command.endsWith(' toDo')) return { value: { exitCode: 1, stdout: '', stderr: 'curl: (22) 401', isStdoutTruncated: false, isStderrTruncated: false } }
+    if (e.argv[0] === 'gh') return ok('[]')
+    return ok('[]')
+  })
+  on('prompt.fill', () => ({ isFilled: true }))
+  on('ui.open', () => ({ value: { isPlaced: true as const } }))
+  on('ui.toast', () => ({ value: undefined }))
+  on('store.get', () => ({ value: undefined }))
+  on('store.set', () => ({ value: undefined }))
+  on('store.delete', () => ({ value: undefined }))
+  on('command.register', ($, e) => ({ value: { command: e.name } }))
+  on('session.start', () => ({ cwd: '/Users/test/client' }))
+  on('ui.render', ($, e) => {
+    const { Box } = $.ui.resolve(e)
+    return <Box key="engine" />
+  })
+
+  await $.session.start({ cwd: '/Users/test/client', surface: 'desktop', isInteractive: true })
+  for (let i = 0; i < 500 && !runs.some(r => r[0] === 'gh'); i++) await Promise.resolve()
+  for (let i = 0; i < 200; i++) await Promise.resolve()
+  // the list's name is the command's last argument
+  expect(runs).toContainEqual(['/bin/zsh', '-c', '~/.config/claudio/board/client.sh inProgress'])
+  expect(runs).toContainEqual(['/bin/zsh', '-c', '~/.config/claudio/board/client.sh handedOff'])
+  // one list failing fails the tracker, named, while the rest of the board still draws
+  const ui = await $.ui.mount({ plugin: 'claudio', surface: 'desktop', ...PANE })
+  expect(await ui.find({ type: 'Text', text: 'Docket: curl: (22) 401' })).toBeDefined()
+  expect(await ui.find({ key: 'setup' })).toBeUndefined()
   await ui.unmount()
 })

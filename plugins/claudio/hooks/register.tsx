@@ -2,8 +2,8 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, SessionContextUsage, SessionRateLimit } from 'claude-code'
 
 import type { BoardIssue, BoardPr, BoardSnap, Draft, Flash, RecentPerson, UsageSnap, WaitingRow } from '../types'
-import { JIRA_FIELDS, JQL, REASON_LABEL, ageOf, groupWaiting, mergePeople, ownersFromRemotes, reasonSummary, parseIssues, parsePrs, peopleOf, pickerPeople, projectFor, repliedPrompt, waitingRowFromDraft, workspaceOf } from './board'
-import type { BoardProject, WaitingItem } from './board'
+import { JIRA_FIELDS, JQL, REASON_LABEL, TRACKER_LISTS, parseTrackerList, ageOf, groupWaiting, mergePeople, ownersFromRemotes, reasonSummary, parseIssues, parsePrs, peopleOf, pickerPeople, projectFor, repliedPrompt, waitingRowFromDraft, workspaceOf } from './board'
+import type { BoardProject, BoardTracker, WaitingItem } from './board'
 import { MENTION, clipboardScript, labelOf, mentionBlocks, splitDraft } from './slack-html'
 import { captionOf, lookOf, mascotOf, mascotPx, mascotSvg, moodOf, petColor, petFrame, signatureOf } from './pet'
 import type { Mascot } from './pet'
@@ -142,8 +142,19 @@ const messageOf = (reason: unknown) => (reason instanceof Error ? reason.message
 const jiraSearch = async ($: EngineInterface, instance: string, jql: string) =>
   parseIssues(output(await runCli($, ['jira-curl', instance, 'GET', `/rest/api/3/search/jql?jql=${encodeURIComponent(jql)}&fields=${JIRA_FIELDS}&maxResults=50`]), 'jira-curl'))
 
+// Any other tracker: its command, once per list. Its auth lives where the command reads it (a
+// keychain item, the tool's own login), never in board.json.
+const trackerList = async ($: EngineInterface, tracker: BoardTracker, list: string) => {
+  try {
+    return parseTrackerList(output(await runCli($, ['/bin/zsh', '-c', `${tracker.command} ${list}`]), tracker.name))
+  } catch (e) {
+    throw new Error(`${tracker.name}: ${messageOf(e)}`)
+  }
+}
+
 // Per-project settings in ~/.config/claudio/board.json, picked by the session's folder: which
-// jira-curl instance, which GitHub owners' PRs, and the tracker board's link. A folder with no
+// tracker (a jira-curl instance or a tracker command), which GitHub owners' PRs, and the tracker
+// board's link. A folder with no
 // entry still gets a board: PRs from the owners in its git remotes, and the Slack asks.
 const boardProject = async ($: EngineInterface): Promise<{ project: BoardProject; configured: boolean }> => {
   const cwd = await $.session.cwd()
@@ -161,16 +172,19 @@ const boardProject = async ($: EngineInterface): Promise<{ project: BoardProject
 
 const refreshBoard = async ($: EngineInterface) => {
   const { project, configured } = await boardProject($)
-  const { jiraInstance, githubOwners = [], boardUrl, boardName, slackWorkspace, people: listed = [] } = project
-  const jira =
-    jiraInstance === undefined
-      ? Promise.reject(new Error(configured ? 'No tracker set for this project.' : 'No tracker yet: set this project up to see its tickets.'))
-      : Promise.all([JQL.inProgress, JQL.toDo, JQL.blocked, JQL.handedOff].map(q => jiraSearch($, jiraInstance, q)))
+  const { jiraInstance, tracker, githubOwners = [], boardUrl, boardName, slackWorkspace, people: listed = [] } = project
+  const trackerName = jiraInstance !== undefined ? 'Jira' : (tracker?.name ?? null)
+  const tickets =
+    jiraInstance !== undefined
+      ? Promise.all([JQL.inProgress, JQL.toDo, JQL.blocked, JQL.handedOff].map(q => jiraSearch($, jiraInstance, q)))
+      : tracker !== undefined
+        ? Promise.all(TRACKER_LISTS.map(list => trackerList($, tracker, list)))
+        : Promise.reject(new Error(configured ? 'No tracker set for this project: run /board-setup to add one.' : 'No tracker yet: set this project up to see its tickets.'))
   const owners = githubOwners.flatMap(o => ['--owner', o])
   const github = runCli($, ['gh', 'search', 'prs', '--author=@me', '--state=open', ...owners, '--limit', '50', '--json', 'number,title,url,isDraft,updatedAt,repository']).then(r =>
     parsePrs(output(r, 'gh')),
   )
-  const [j, g] = await Promise.allSettled([jira, github])
+  const [j, g] = await Promise.allSettled([tickets, github])
   const [inProgress = [], toDo = [], blocked = [], handedOff = []] = j.status === 'fulfilled' ? j.value : []
   const snap: BoardSnap = {
     inProgress,
@@ -178,7 +192,8 @@ const refreshBoard = async ($: EngineInterface) => {
     blocked,
     handedOff,
     prs: g.status === 'fulfilled' ? g.value : [],
-    jiraError: j.status === 'rejected' ? messageOf(j.reason) : null,
+    trackerName,
+    trackerError: j.status === 'rejected' ? messageOf(j.reason) : null,
     githubError: g.status === 'rejected' ? messageOf(g.reason) : null,
     boardUrl: boardUrl ?? null,
     boardName: boardName ?? null,
@@ -614,7 +629,7 @@ export const register: Register = (on, options) => {
       const snap =
         saved === null
           ? null
-          : { ...saved, owners: saved.owners ?? [], configured: saved.configured ?? true, boardUrl: saved.boardUrl ?? null, boardName: saved.boardName ?? null, slackWorkspace: saved.slackWorkspace ?? null, people: saved.people ?? [] }
+          : { ...saved, owners: saved.owners ?? [], configured: saved.configured ?? true, boardUrl: saved.boardUrl ?? null, boardName: saved.boardName ?? null, slackWorkspace: saved.slackWorkspace ?? null, people: saved.people ?? [], trackerName: saved.trackerName ?? null, trackerError: saved.trackerError ?? null }
       const rows = await read($, waiting)
       const shut = await read($, folded)
       const openTab = await read($, tab)
@@ -817,9 +832,9 @@ export const register: Register = (on, options) => {
       const section = (id: string, body: () => JSX.Element) => (id === current[0] ? <Box key={`section-${id}`} flexDirection="column">{body()}</Box> : null)
       const ago = age(snap.at)
       // people, each with one line saying what they hold, folding to their rows (five, then Show all)
-      const peopleList = (prefix: string, gs: typeof groups, empty: string) => (
+      const peopleList = (prefix: string, gs: typeof groups, empty: string, error: string | null) => (
         <Box flexDirection="column" gap={0}>
-          {snap.githubError !== null && note(snap.githubError)}
+          {error !== null && note(error)}
           {gs.map(g => {
             const id = `${prefix}:${g.person}`
             const mixed = new Set(g.items.map(i => i.reason)).size > 1
@@ -857,7 +872,7 @@ export const register: Register = (on, options) => {
               </Box>
             )
           })}
-          {gs.length === 0 && note(empty)}
+          {gs.length === 0 && error === null && note(empty)}
         </Box>
       )
 
@@ -930,7 +945,7 @@ export const register: Register = (on, options) => {
           </Text>
           {section('progress', () => (
             <Box flexDirection="column" gap={0}>
-              {snap.jiraError !== null && note(snap.jiraError)}
+              {snap.trackerError !== null && note(snap.trackerError)}
               {snap.inProgress.map(i =>
                 issueRow(
                   i,
@@ -938,18 +953,19 @@ export const register: Register = (on, options) => {
                 ),
               )}
               {loosePrs.map(prRow)}
-              {inProgressCount === 0 && snap.jiraError === null && note('Nothing in progress. Pick something from To do.')}
+              {inProgressCount === 0 && snap.trackerError === null && note('Nothing in progress. Pick something from To do.')}
             </Box>
           ))}
 
-          {section('waiting', () => peopleList('who', blockedGroups, 'Nothing blocked on anyone.'))}
-          {section('handed', () => peopleList('handed', handedGroups, 'Nothing handed off.'))}
+          {section('waiting', () => peopleList('who', blockedGroups, 'Nothing blocked on anyone.', snap.githubError))}
+          {section('handed', () => peopleList('handed', handedGroups, 'Nothing handed off.', snap.trackerError))}
 
           {section('todo', () => (
             <Box flexDirection="column" gap={0}>
+              {snap.trackerError !== null && note(snap.trackerError)}
               {toDo.map(i => issueRow(i))}
-              {snap.toDo.length > toDo.length && note(`${snap.toDo.length - toDo.length} more in Jira`)}
-              {snap.toDo.length === 0 && snap.jiraError === null && note('Nothing to do. Ask for the next ticket.')}
+              {snap.toDo.length > toDo.length && note(`${snap.toDo.length - toDo.length} more in ${snap.trackerName ?? 'the tracker'}`)}
+              {snap.toDo.length === 0 && snap.trackerError === null && note('Nothing to do. Ask for the next ticket.')}
             </Box>
           ))}
           </Box>

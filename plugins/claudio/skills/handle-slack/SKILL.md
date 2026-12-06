@@ -1,6 +1,6 @@
 ---
 name: handle-slack
-description: Use when the user says someone messaged them and wants it handled, like "Alexa messaged me, check Slack", "Nick replied, see what he said", or passes a Slack link. Reads what that person sent, works out what it needs, and does it: drafts the reply, files a Jira ticket (checked against Jira first) and drafts the reply with its link, or builds the change through shipit and replies once it's up. Also what the /board pane's "They replied" button runs for an ask the user sent. Drafts Slack messages, never sends them. Triggers on "<name> messaged me", "check Slack for <name>", "handle <name>'s message", "/handle-slack".
+description: Use when the user says someone messaged them and wants it handled, like "Alexa messaged me, check Slack", "Nick replied, see what he said", or passes a Slack link. Reads what that person sent, works out what it needs, and does it: drafts the reply, files a ticket in the project's tracker (checked against it first) and drafts the reply with its link, or builds the change through shipit and replies once it's up. Also what the /board pane's "They replied" button runs for an ask the user sent. Drafts Slack messages, never sends them. Triggers on "<name> messaged me", "check Slack for <name>", "handle <name>'s message", "/handle-slack".
 ---
 
 # Handle a Slack message
@@ -28,13 +28,13 @@ Quote back, in one line, what you're handling and from whom, with the permalink.
 
 ## Step 2: Work out what it needs
 
-Read the repo's `CLAUDE.md` and check the code, Jira and the vault before deciding, so the answer
+Read the repo's `CLAUDE.md` and check the code, the tracker and the vault before deciding, so the answer
 rests on facts (the user's own rules: investigate first, label inference as inference). Then the
 message needs one of:
 
 - **A reply**: a question you can answer from the code or the data, a status update, an FYI that
   needs an acknowledgement.
-- **A ticket**: a request or bug that's real work but not for right now. Check Jira for an open
+- **A ticket**: a request or bug that's real work but not for right now. Check the tracker for an open
   ticket that already covers it (summary words, component, recent tickets) before proposing a new one.
 - **The change itself**: something small and clearly the user's to build now.
 - **An investigation**: a prod problem whose cause isn't known yet (hand to `/investigate`).
@@ -53,7 +53,8 @@ recommended option first:
 
 - **Reply**: draft it through `write-slack-message`, in the same thread or DM, answering their
   message first. Link every ticket, PR and page it mentions.
-- **Ticket**: file it through `jira-cli` with the project's conventions (component, labels,
+- **Ticket**: file it in the tracker the repo's `CLAUDE.md` names (Jira through `jira-cli` when it
+  names none) with the project's conventions (component, labels,
   assignee per the repo's CLAUDE.md or memory) and the Slack permalink in the description. Then
   draft the reply with the ticket link.
 - **Change**: hand to `/shipit` with the request and the permalink as context. When the PR is up

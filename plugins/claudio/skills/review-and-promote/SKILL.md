@@ -12,8 +12,8 @@ This is a conductor: `pr-review` reviews, `review-cycle` fixes, `promote-to-prod
 ## Arguments
 
 `$ARGUMENTS` is any of: the teammate's name ("Jose"), a Slack link to their message, PR URLs or
-numbers, or a Jira key. Read the repo's `CLAUDE.md` first: base branch, merge method, promotion
-ladder, and who the teammate is.
+numbers, or a ticket key. Read the repo's `CLAUDE.md` first: base branch, merge method, promotion
+ladder, who the teammate is, and the ticket tracker (Jira through `jira-cli` when it names none).
 
 ## Step 1: Find what they sent
 
@@ -21,10 +21,11 @@ ladder, and who the teammate is.
   at the first that names work.
   1. **Slack**: their latest messages to the user (DM and mentions, last 3 days, as `handle-slack`
      Step 1 does), for the PRs and tickets they say are ready.
-  2. **Jira**: their tickets waiting on review, through `jira-cli`:
+  2. **The tracker**: their tickets waiting on review, and each ticket's PRs. In Jira, through `jira-cli`:
      `assignee = "<their accountId>" AND status in ("Ready for Review", "In Review", "Code Review") ORDER BY updated DESC`
      (adapt the status names to the project's workflow; look the accountId up with
-     `/rest/api/3/user/search`), and each ticket's PRs.
+     `/rest/api/3/user/search`). In another tracker, the same query through the API or CLI its
+     `CLAUDE.md` describes.
   3. **GitHub**: their open PRs in the project's repos, newest first
      (`gh search prs --author <their login> --state open --owner <owner>`), preferring ones that
      request the user's review.
@@ -74,7 +75,7 @@ Draft the reply through `write-slack-message`, in the thread or DM they wrote in
 - **Promoted**: what's live on prod (the release PR and ticket, linked) and what was changed on the
   way (the fixes we made, if b or d).
 - **Not promoted**: what to fix, linked to the review comment, and that it goes out once that's done.
-- **What's next for them**: their next ticket, from Jira:
+- **What's next for them**: their next not-started ticket, in the tracker's order. In Jira:
   `assignee = "<their accountId>" AND statusCategory = "To Do" ORDER BY Rank` through `jira-cli`
   (look the accountId up with `/rest/api/3/user/search`, never from memory). Link it. If they have
   nothing queued, say so and leave the next pick to the user.

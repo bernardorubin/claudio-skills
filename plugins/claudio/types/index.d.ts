@@ -3,7 +3,7 @@ export type Draft = { name: string; path: string; mtimeMs: number; text: string 
 // A pose the pet holds for a few seconds: a new session, a finished turn, a failed tool.
 export type Flash = 'greeting' | 'done' | 'error'
 
-// The /board pane's view of Jira and GitHub, refetched every few minutes.
+// The /board pane's view of the project's tracker and GitHub, refetched every few minutes.
 export type BoardIssue = { key: string; summary: string; status: string; assignee: string | null; blockedBy: string[]; updated: number; url: string }
 export type BoardPr = { repo: string; number: number; title: string; url: string; isDraft: boolean; updated: number; ticket: string | null }
 export type BoardSnap = {
@@ -12,7 +12,9 @@ export type BoardSnap = {
   blocked: BoardIssue[]
   handedOff: BoardIssue[]
   prs: BoardPr[]
-  jiraError: string | null
+  // the tracker the tickets come from ("Jira", "Docket"), null when the project has none, and why it failed
+  trackerName: string | null
+  trackerError: string | null
   githubError: string | null
   // the project's tracker board (the Jira board, a Docket board), opened by the pane's Open board button
   boardUrl: string | null
