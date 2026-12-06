@@ -1,6 +1,6 @@
 # claudio
 
-A Claude Code toolkit — **35 skills, no prefix to type**. Shipping pipelines (new app / ticket / release), code reviews (PR / local / full-repo audit), git workflow, Claude meta tasks, external integrations, and per-project knowledge vaults.
+A Claude Code toolkit — **38 skills, no prefix to type**. Shipping pipelines (new app / ticket / release), code reviews (PR / local / full-repo audit), git workflow, Claude meta tasks, external integrations, and per-project knowledge vaults.
 
 > **Heads up**: examples throughout use placeholder names — `acme`/`beacon` projects, `acme`/`work` Jira instances, `ACME-####` ticket prefixes. They're illustrative; the plugin works for any project. Two spots hold config you replace with your own: the **Project Map** in `/save-session-to-worklog` and the vault registry under `~/.config/claudio/vaults.json`.
 
@@ -37,6 +37,15 @@ The per-**release** complement to `/shipit` (which is per-**ticket** and stops a
 
 ### `/promote-to-prod`
 The ladder from a finished branch to **verified** production: PR into staging → wait for checks → merge → **verify on staging** → PR into main → wait for checks → merge → confirm prod is healthy *and* that the fix is actually live (Chrome MCP / `playwright-cli` / `curl`) → capture evidence. It merges both PRs itself, but only on genuinely green checks and only after staging proved the change didn't break anything — the staging gate is the point, not a formality. Holds four lines: green means green (pending ≠ passed, no-checks-configured ≠ passed), **check the deploy, not the merge** (a merged PR is not a deployed change, so confirm the running commit SHA before verifying behavior), the staging→main PR carries everything else sitting on staging so read that diff and say what's riding along, and if prod comes back broken it **reverts immediately** and tells you first. Evidence lands in `~/Desktop/<TICKET>-prod-evidence/` and it asks afterwards whether to post it to the PR, the Jira ticket, both, or nowhere. Then, **when there is a Jira ticket** (given, or in the PR title, branch or body), it comments what shipped and moves the ticket to **Done** or **Ready for QA** depending on the ticket (QA instructions or ACs left for someone else → Ready for QA; every AC proven on prod → Done; asks you when it isn't obvious), listing transitions first and re-reading the status to confirm. No ticket, no step; a failed or reverted prod never moves one. Never submits to a store, pushes an OTA, or runs a migration — those still stop at `/cut-release`'s boundary. Project-agnostic: reads the repo's `CLAUDE.md` for the real branch ladder, hostnames, merge method, and gates. Auto-triggers on "promote to prod", "push it to prod", "get this to prod", "staging then prod".
+
+### `/review-and-promote`
+The loop for a teammate's "ready for review": it finds what they sent (their Slack message, a PR or a ticket), reviews each PR with `/pr-review --comment`, checks it against the ticket's acceptance criteria, and asks one question: promote as is, fix the suggestions ourselves then promote, ask them to fix, or run `/review-cycle` first. It does what you pick through `/promote-to-prod`, then drafts the reply to the teammate in their thread: what's live (or what to fix), and their next ticket from the project's tracker. Given just a name (what the [`/work-status`](#work-status) pane's **Review & promote** picker passes), it looks for the work in Slack first, then the tracker, then GitHub. Never merges without your pick, never sends Slack.
+
+### `/handle-slack`
+One message, handled end to end. Say "Maya messaged me, check Slack" (or pass a link) and it reads what she sent, checks the code, the project's tracker and the vault, and does what it needs: drafts a reply, files a ticket (checked against the tracker first) and replies with its link, builds the change through `/shipit` and replies when it's up, or hands a prod problem to `/investigate`. When it isn't obvious which, it asks once. The [`/work-status`](#work-status) pane's **Handle a message** picker starts it for a person, and its **They replied** button for an ask you sent, which it then clears. Uses the tracker the repo's `CLAUDE.md` names (Jira through `jira-cli` when it names none). Needs the Slack MCP. Drafts only, never sends.
+
+### `/work-status-setup`
+Sets up the [`/work-status`](#work-status) pane for the project you're in, one question at a time (answer "1a"): whose PRs to show (offering the owners in the folder's git remotes), which tracker the tickets come from, which board the Open button opens, and which Slack workspace and people the pickers list. Jira needs only your `jira-curl` instance. Any other tracker (Linear, Asana, GitHub Issues, an in-house one) gets a small script, written from the tracker's API or CLI as the project's docs describe it and run on all four lists before it's saved; it reads its credentials from your keychain or the tool's login and only ever reads. Writes just that project's entry in `~/.config/claudio/work-status.json` and its script in `~/.config/claudio/work-status/`. The pane's **Set up this project** button runs it; so does "set up work status here".
 
 ### `/investigate`
 Diagnose a production anomaly, bug report, or "why is X happening" — grounded in real evidence, not a guess. Built for the common shape: paste a Slack thread, get back a reply ready to drop into that same thread. Enforces the investigation discipline — **dashboard metrics → raw logs → code**, make zero assumptions, investigate yourself before asking anyone — and it's strictly **read-only** (surfaces a fix for you to decide; hands off to `/shipit` if you want it built). Reads the repo's `CLAUDE.md` "Dashboards & Data Sources" section to know where the truth lives. Auto-triggers on "investigate X", "look into why Y", "figure out what's going on with Z", or pasting an incident/alert/error.
@@ -364,7 +373,7 @@ The review-**and-fix** loop, where `/pr-review` only reviews. It's a thin conduc
 
 ## Mods
 
-The plugin also carries one function-hooks module ([`hooks/register.tsx`](hooks/register.tsx)) with two mods. Built on Claude Code's function-hooks plugin API (early access, may change between releases).
+The plugin also carries one function-hooks module ([`hooks/register.tsx`](hooks/register.tsx)) with three mods: the usage band, `/work-status` and `/slack-drafts`. Built on Claude Code's function-hooks plugin API (early access, may change between releases).
 
 ### Usage band
 
@@ -407,6 +416,60 @@ Claude's pixel mascot on the band's right edge, showing at a glance what Claude 
 On your turn past 60% context it also says `Context N% full: try /compact or /clear`, when the band has room; on a narrow band it keeps "Your turn" so the pet stays. The terminal's text sprite (`( •_•)📖`, `(=‿=)z`) grows with the context, tires near the 5-hour limit and frowns under 💢 when an update is out.
 
 Desktop draws an animated SVG (still under reduced motion); the terminal draws its one-row text sprite stepping every half second. It shows with or without the usage bars, and gives way when the band is too narrow for both. An approved command keeps "Needs you" until it finishes, since no event marks the moment a dialog is approved. Off by default: turn on the **Pet** option in `/config`, or set `pluginConfigs["claudio@claudio"].options.pet` to `true`. While it's off, one toast per install points at it, since an update skips the install screen that lists new options.
+
+### `/work-status`
+
+A pane beside the chat with the status of your work: your tickets, your PRs and the Slack asks you're waiting on, read live from your tracker and GitHub, so there's nothing to keep in sync. Run `/work-status` to open it.
+
+**What you need:** `gh` signed in (`gh auth login`) for PRs. For tickets: Jira through a `jira-curl` instance (see [`/jira-cli`](#jira-cli)) or the Atlassian plugin's MCP server (`/plugin install atlassian@claude-plugins-official`, signed in through `/mcp`), or any other tracker you can reach from the shell (an API with a key in your keychain, or a CLI you're logged into); `/work-status-setup` connects it. For Slack asks, drafts saved by [`/write-slack-message`](#write-slack-message) into `~/Desktop/slack-drafts/` and marked Sent in the [`/slack-drafts`](#slack-drafts) pane. The buttons run other claudio skills, so they work as those skills do (the Slack ones need the Slack MCP).
+
+**The header** shows when it last refreshed, **Open <board name>** (your tracker's board, for example "Open Jira Web Board") and **Refresh**, which refetches the tracker and GitHub and rescans your sent drafts right away; otherwise that happens every five minutes, and the drafts every minute.
+
+**Buttons** put a command in the prompt box of the session the pane is in; press Enter to run it (a mod can fill the box but not submit it):
+
+- **🚀 Ship it**, **Wrap session**, **Handoff**, **Standup**, **Session status** and **Weekly summary**, one row.
+- **🔍 Review & promote** and **💬 Handle a message**: pick a person and the pane writes `/review-and-promote <name>` or `/handle-slack <name>`. They list the people your sent drafts went to in the project's Slack workspace, whoever holds a ticket you handed off, whoever you're waiting on, and the project's `people`, newest first, plus **Someone else…** to type a name.
+- **🧭 Triage**: Everything (`/super-triage`), Slack, Inbox, Figma or Vercel.
+
+**Current work** comes in four tabs, each with its count. One list shows at a time, with a line saying what it holds, and the pane reopens on the tab you left:
+
+- **In progress**: your tickets in progress (not blocked), each with its open PRs, plus draft PRs with no such ticket.
+- **Blocked**: what you're waiting on, by person: a reply to a Slack ask you sent, a review or merge of your ready PR, or the ticket blocking yours. Each person gets one line saying what they hold ("1 Slack reply"), folds on its own (folds carry into the next session) and shows five rows before **Show all**.
+- **Handed off**: open tickets you reported that someone else is assigned, by person ("4 tickets to finish").
+- **To do**: your not-started tickets in the tracker's order (up to 15).
+
+In every row the key (`ACME-1234`, `web#668`, a Slack thread) is the link that opens it, and the status shows in its color (blocked red, in review purple, Ready for QA amber, in progress blue, done green) beside its age; @names in Slack asks show in purple. A click on the title opens the row to its whole text and its own buttons: **🚀 Ship it** (`/shipit ACME-1234`) and **🧪 QA** on a Ready for QA ticket, **🔁 Review cycle** on your PRs, and on a Slack ask **💬 They replied**, which runs `/handle-slack` for that thread (it reads the reply, does what it needs and clears the ask), or **✕ Dismiss**. `/slack-triage` also clears the asks that got a reply. A Slack ask with no reply after 30 days drops off, and Handed off shows tickets touched in the last 30 days.
+
+**Slack asks** come from your drafts: a draft that tags someone or asks a question becomes a row when you press Sent on it, built from its `tag` and `post_in` lines and linked to the thread (or the person's profile). They live in `~/.config/claudio/waiting-on.json`.
+
+**Each project gets its own settings**, picked by the session's folder (the longest match wins, so a parent folder covers the repos inside it). Before a project is set up, the pane still shows your PRs (from the owners in the folder's git remotes) and your Slack asks, with a **Set up this project** button that runs [`/work-status-setup`](#work-status-setup). The settings live in `~/.config/claudio/work-status.json`, which you can also edit by hand:
+
+```json
+{
+  "projects": {
+    "/Users/you/apps/acme": {
+      "jiraInstance": "acme",
+      "githubOwners": ["acme-org"],
+      "boardUrl": "https://acme.atlassian.net/secure/RapidBoard.jspa?rapidView=1",
+      "boardName": "Jira Web Board",
+      "slackWorkspace": "acme"
+    },
+    "/Users/you/apps/client": {
+      "tracker": { "name": "Linear", "command": "~/.config/claudio/work-status/client.sh" },
+      "githubOwners": ["client-org"]
+    }
+  }
+}
+```
+
+- `jiraInstance`: your `jira-curl` instance, for a project on Jira.
+- `jiraMcp`: Jira through the Atlassian MCP instead, for someone without `jira-curl`: `{ "server": "plugin:atlassian:atlassian", "site": "https://acme.atlassian.net" }`, the Atlassian plugin's server and the Jira site. A mod reaches only servers `/mcp` lists, so the desktop app's own Atlassian connector doesn't work here. `jiraInstance` wins when both are set.
+- `tracker`: for any other tracker, a name and a command the pane runs once per list with the list's name last (`inProgress`, `toDo`, `blocked`, `handedOff`); it prints a JSON array of `{ key, summary, status, assignee, url, updated, blockedBy }`. `/work-status-setup` writes and tests it, keeps credentials in your keychain or the tool's own login (never in the file), and ships a [GitHub Issues example](skills/work-status-setup/references/github-issues.sh). Leave both out for PRs and Slack asks only.
+- `githubOwners`: the owners whose PRs to show (all of yours when left out).
+- `boardUrl` and `boardName`: the board the Open button opens and names.
+- `slackWorkspace`: the first part of the Slack host (`acme` for `acme.slack.com`), so the pickers only list that workspace's people; `people`: names they always list, which `/work-status-setup` gathers from your Slack drafts and DMs, the tracker's recent assignees and the repos' recent PR authors.
+
+A source that fails shows its error, in red, in every tab it feeds, and the rest still draws; a `work-status.json` that doesn't parse shows its parse error instead of the setup card. The tracker and GitHub refresh every five minutes only while the pane is open. On by default; turn off the **Work status** option in `/config` to remove it.
 
 ### `/slack-drafts`
 

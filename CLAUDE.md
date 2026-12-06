@@ -15,7 +15,7 @@ claudio-skills/                       # repo folder; the plugin inside is named 
 │       │   └── plugin.json           # plugin manifest
 │       ├── skills/                   # skill folders, each with SKILL.md
 │       ├── agents/                   # subagents as .md files (optional)
-│       ├── hooks/                    # function-hooks mods: usage band (+ pet) + /slack-drafts pane (register.tsx)
+│       ├── hooks/                    # function-hooks mods: usage band (+ pet), /slack-drafts and /work-status panes (register.tsx)
 │       ├── types/                    # the mods' $.state contract
 │       ├── README.md                 # user-facing plugin docs
 │       └── comparison.png            # asset referenced by README
@@ -26,14 +26,14 @@ claudio-skills/                       # repo folder; the plugin inside is named 
 
 - **Marketplace name**: `claudio` (set in `.claude-plugin/marketplace.json`)
 - **GitHub identifier**: `bernardorubin/claudio-skills` (used in `/plugin marketplace add`)
-- **Plugins**: `claudio` — bundles 35 skills (no commands) and one hooks module carrying two mods. The `pr-review` skill itself supports three modes: PR review, local diff review, and full-repo audit. Also `slack-drafts-mobile` (`plugins/slack-drafts-mobile/`): an optional mod plus a setup skill and a phone page, a small Vercel app (`app/`) on the user's own Vercel account (the Artifact page was removed in 0.5); it shares only the drafts folder with claudio. Keep each plugin's `version` in sync with its marketplace entry.
+- **Plugins**: `claudio` — bundles 38 skills (no commands) and one hooks module carrying three mods (the usage band with its Pet, `/slack-drafts`, `/work-status`). The `pr-review` skill itself supports three modes: PR review, local diff review, and full-repo audit. Also `slack-drafts-mobile` (`plugins/slack-drafts-mobile/`): an optional mod plus a setup skill and a phone page, a small Vercel app (`app/`) on the user's own Vercel account (the Artifact page was removed in 0.5); it shares only the drafts folder with claudio. Keep each plugin's `version` in sync with its marketplace entry.
 - **Install path** (after `/plugin install`): `~/.claude/plugins/cache/claudio/claudio/<version>/`
 
 When users update the marketplace and reinstall, the harness pulls from `main` of this repo via the `git-subdir` source defined in `marketplace.json`.
 
 ## Mods (function hooks)
 
-`hooks/register.tsx` holds every hook for both mods because the engine loads one hooks module per plugin, allows one unmatched `session.start` hook, and never follows `$` across an import. Pure helpers (`slack-html.ts`, `usage-bars.ts`, `pet.ts`) can live in their own files. The `slack-drafts-mobile` page's `slack-html.js` is built from `hooks/slack-html.ts` (command in the claudio README's Developing the mods). Check changes with `claude plugin validate` and `claude plugin test` from `plugins/claudio`. In the desktop app a click on an unfocused pane only focuses it, so pane Buttons need two clicks ([anthropics/claude-code#99395](https://github.com/anthropics/claude-code/issues/99395)); a `ui.focus` workaround was tried in 4.0.1 and cannot work, because the pane already reports itself focused when the hook runs.
+`hooks/register.tsx` holds every hook for all three mods because the engine loads one hooks module per plugin, allows one unmatched `session.start` hook, and never follows `$` across an import. Pure helpers (`slack-html.ts`, `usage-bars.ts`, `pet.ts`, `update-check.ts`, `board.ts`) can live in their own files. The `slack-drafts-mobile` page's `slack-html.js` is built from `hooks/slack-html.ts` (command in the claudio README's Developing the mods). Check changes with `claude plugin validate` and `claude plugin test` from `plugins/claudio`. In the desktop app a click on an unfocused pane only focuses it, so pane Buttons need two clicks ([anthropics/claude-code#99395](https://github.com/anthropics/claude-code/issues/99395)); a `ui.focus` workaround was tried in 4.0.1 and cannot work, because the pane already reports itself focused when the hook runs.
 
 ## Skills only — no commands
 

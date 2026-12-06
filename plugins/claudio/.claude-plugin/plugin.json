@@ -1,7 +1,7 @@
 {
   "name": "claudio",
   "description": "Claude Code toolkit: confidence-scored code reviews (PR, local, or full-repo audit), git workflow shortcuts, PR/Slack helpers, Claude meta skills, Jira integration, and per-project knowledge vaults (Karpathy-style LLM Wiki). All skills invocable with no prefix.",
-  "version": "5.4.0",
+  "version": "6.0.0",
   "author": {
     "name": "Bernardo Rubin",
     "url": "https://github.com/bernardorubin"
@@ -22,6 +22,12 @@
       "title": "Pet",
       "description": "Show Claude's animated pixel mascot above the prompt, right of the usage bars: it acts out what Claude is doing, and waits for you when Claude needs an approval or an answer. Off by default.",
       "default": false
+    },
+    "workStatus": {
+      "type": "boolean",
+      "title": "Work status",
+      "description": "Add /work-status: a pane with your tickets in progress, blocked, handed off and to do, your open PRs, and the Slack asks you sent that are still unanswered. Reads Jira through jira-curl or the Atlassian plugin's MCP server, or any other tracker through a command /work-status-setup writes, and GitHub through gh, per project as set in ~/.config/claudio/work-status.json.",
+      "default": true
     },
     "sentDays": {
       "type": "string",

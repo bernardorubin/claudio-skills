@@ -120,6 +120,20 @@ it names. Read the plausible matches before deciding.
 | A Done ticket that built this, and this asks for more | New, linked to the Done one. |
 | Nothing after three searches | New: a proposed title and one line of scope. |
 
+## Step 5.5: Clear the work-status pane's answered asks
+
+claudio's `/work-status` pane lists the user's sent Slack asks still waiting on a reply, in
+`~/.config/claudio/waiting-on.json` (`{ "rows": [...], "seen": [...], "people": [...] }`; each row
+has `id`, `who`, `what`, `whereUrl` and `since` in epoch milliseconds). Skip this step when the file
+doesn't exist.
+
+For each row with a Slack `whereUrl`, read that thread with the Slack MCP's read tool; a
+`/team/<id>` link is the person's profile, so read your DM with them. If anyone other than the user
+posted after `since`, the ask is answered. Then re-read the file right before writing, remove only
+the answered rows by `id`, and leave everything else as it is on disk. List the answered ones in
+the report as one line: `Answered since sent: Sam (#eng, check the deploy), ...`. Rows without a
+link stay for the user to clear with the pane's Dismiss button.
+
 ## Step 6: Report
 
 Most urgent first (blocked people and prod problems before questions), one line per item,
