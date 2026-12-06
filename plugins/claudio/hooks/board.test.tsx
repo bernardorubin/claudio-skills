@@ -122,8 +122,8 @@ test('drops waiting rows older than 30 days, and picks the project by folder', a
 
 const PANE = {
   component: 'Pane' as const,
-  requestId: 'board',
-  props: { title: 'Board', isFocused: true, bodyColumns: 60, placement: 'dock' as const, scroll: { offset: 0, bodyRows: 60 }, view: {} },
+  requestId: 'work-status',
+  props: { title: 'Work status', isFocused: true, bodyColumns: 60, placement: 'dock' as const, scroll: { offset: 0, bodyRows: 60 }, view: {} },
 }
 const ok = (stdout: string) => ({ value: { exitCode: 0, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } })
 const SENT = '/Users/test/Desktop/slack-drafts/sent'
@@ -132,7 +132,7 @@ const ASK = '---\npost_in: [#team-software thread](https://x.slack.com/archives/
 test('the board lists work in progress, what waits on whom and what is next, and its buttons fill the prompt', async ($, on) => {
   mock.clock(on, { now: Date.parse('2026-12-05T20:00:00Z') })
   const files = new Map<string, string>([
-    ['/Users/test/.config/claudio/board.json', JSON.stringify({ projects: { '/Users/test': { jiraInstance: 'acme', githubOwners: ['acme'], boardUrl: 'https://acme.atlassian.net/jira/board/1', boardName: 'Jira Web Board' } } })],
+    ['/Users/test/.config/claudio/work-status.json', JSON.stringify({ projects: { '/Users/test': { jiraInstance: 'acme', githubOwners: ['acme'], boardUrl: 'https://acme.atlassian.net/jira/board/1', boardName: 'Jira Web Board' } } })],
     [`${SENT}/nick-1205-1143.md`, ASK],
   ])
   const filled: string[] = []
@@ -268,7 +268,7 @@ test('the board lists work in progress, what waits on whom and what is next, and
   await ui2.unmount()
   const ui3 = await $.ui.mount({ plugin: 'claudio', surface: 'desktop', ...PANE })
   await ui3.press({ key: 'replied-nick-1205-1143.md' })
-  expect(filled[1]).toBe('/handle-slack Nick Conn: reply to my ask "@Nick can you rotate the backend keys?" https://x.slack.com/archives/C1/p1 (board row nick-1205-1143.md)')
+  expect(filled[1]).toBe('/handle-slack Nick Conn: reply to my ask "@Nick can you rotate the backend keys?" https://x.slack.com/archives/C1/p1 (work-status row nick-1205-1143.md)')
   await ui3.press({ key: 'dismiss-nick-1205-1143.md' })
   for (let i = 0; i < 20; i++) await Promise.resolve()
   expect(JSON.parse(files.get('/Users/test/.config/claudio/waiting-on.json') ?? '{}').rows).toEqual([])
@@ -315,7 +315,7 @@ test('a project with no settings still gets a board, from its git remotes, and o
   expect(await ui.find({ key: 'setup' })).toBeDefined()
   expect(await ui.find({ type: 'Text', text: 'No tracker yet: set this project up to see its tickets.' })).toBeDefined()
   await ui.press({ key: 'setup' })
-  expect(filled).toEqual(['/board-setup'])
+  expect(filled).toEqual(['/work-status-setup'])
   await ui.unmount()
 })
 
@@ -337,7 +337,7 @@ test('a tracker command prints a JSON array of tickets; anything else is an erro
 
 test('a project on another tracker reads each list through its command', async ($, on) => {
   mock.clock(on, { now: Date.parse('2026-12-05T20:00:00Z') })
-  const config = { projects: { '/Users/test/client': { tracker: { name: 'Docket', command: '~/.config/claudio/board/client.sh' }, githubOwners: ['client-org'] } } }
+  const config = { projects: { '/Users/test/client': { tracker: { name: 'Docket', command: '~/.config/claudio/work-status/client.sh' }, githubOwners: ['client-org'] } } }
   const runs: string[][] = []
   on('env.get', ($, e) => ({ value: e.name === 'HOME' ? '/Users/test' : undefined }))
   on('fs.read', ($, e) => ({ value: e.path.endsWith('/board.json') ? JSON.stringify(config) : '' }))
@@ -370,9 +370,9 @@ test('a project on another tracker reads each list through its command', async (
   for (let i = 0; i < 500 && !runs.some(r => r[0] === 'gh'); i++) await Promise.resolve()
   for (let i = 0; i < 200; i++) await Promise.resolve()
   // the list's name is the command's last argument
-  expect(runs).toContainEqual(['/bin/zsh', '-c', '~/.config/claudio/board/client.sh inProgress'])
-  expect(runs).toContainEqual(['/bin/zsh', '-c', '~/.config/claudio/board/client.sh handedOff'])
-  // one list failing fails the tracker, named, while the rest of the board still draws
+  expect(runs).toContainEqual(['/bin/zsh', '-c', '~/.config/claudio/work-status/client.sh inProgress'])
+  expect(runs).toContainEqual(['/bin/zsh', '-c', '~/.config/claudio/work-status/client.sh handedOff'])
+  // settings from before the rename (board.json) still count; one list failing fails the tracker, named, while the rest still draws
   const ui = await $.ui.mount({ plugin: 'claudio', surface: 'desktop', ...PANE })
   expect(await ui.find({ type: 'Text', text: 'Docket: curl: (22) 401' })).toBeDefined()
   expect(await ui.find({ key: 'setup' })).toBeUndefined()

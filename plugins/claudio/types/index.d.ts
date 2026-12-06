@@ -3,7 +3,7 @@ export type Draft = { name: string; path: string; mtimeMs: number; text: string 
 // A pose the pet holds for a few seconds: a new session, a finished turn, a failed tool.
 export type Flash = 'greeting' | 'done' | 'error'
 
-// The /board pane's view of the project's tracker and GitHub, refetched every few minutes.
+// The /work-status pane's view of the project's tracker and GitHub, refetched every few minutes.
 export type BoardIssue = { key: string; summary: string; status: string; assignee: string | null; blockedBy: string[]; updated: number; url: string }
 export type BoardPr = { repo: string; number: number; title: string; url: string; isDraft: boolean; updated: number; ticket: string | null }
 export type BoardSnap = {
@@ -23,7 +23,7 @@ export type BoardSnap = {
   // the project's Slack workspace (part of its host, like "grid-happyring") and the people it always lists
   slackWorkspace: string | null
   people: string[]
-  // false until the folder has an entry in board.json; the pane then offers /board-setup
+  // false until the folder has an entry in work-status.json; the pane then offers /work-status-setup
   configured: boolean
   // the GitHub owners the PRs came from (set, or read from the folder's git remotes)
   owners: string[]

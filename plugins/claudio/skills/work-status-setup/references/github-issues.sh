@@ -1,5 +1,5 @@
 #!/bin/zsh
-# A /board tracker command for GitHub Issues: prints the list named by $1 (inProgress, toDo,
+# A /work-status tracker command for GitHub Issues: prints the list named by $1 (inProgress, toDo,
 # blocked, handedOff) as the board's JSON. gh's own login is the auth. Set REPO; the "in progress"
 # and "blocked" labels mark those states (change them to the repo's labels).
 set -euo pipefail

@@ -17,7 +17,7 @@ ladder, who the teammate is, and the ticket tracker (Jira through `jira-cli` whe
 
 ## Step 1: Find what they sent
 
-- **A name** (what the `/board` pane's Review & promote picker passes): look in this order and stop
+- **A name** (what the `/work-status` pane's Review & promote picker passes): look in this order and stop
   at the first that names work.
   1. **Slack**: their latest messages to the user (DM and mentions, last 3 days, as `handle-slack`
      Step 1 does), for the PRs and tickets they say are ready.

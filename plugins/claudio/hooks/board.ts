@@ -1,4 +1,4 @@
-// The /board pane's pure parts: reading Jira and GitHub answers, turning a sent Slack draft
+// The /work-status pane's pure parts: reading tracker and GitHub answers, turning a sent Slack draft
 // into a "waiting on" row, and grouping what waits on whom. Its hooks live in register.tsx.
 
 import type { BoardIssue, BoardPr, BoardSnap, RecentPerson, WaitingRow } from '../types'
@@ -113,7 +113,7 @@ export const STALE_MS = 30 * 86_400_000
 // The project's board settings: the longest folder in `projects` that holds `cwd`, else the
 // file's top level (one project, as the first version wrote it).
 // A tracker other than Jira is a command the board runs once per list, with the list's name as its
-// last argument (inProgress, toDo, blocked, handedOff); /board-setup writes it.
+// last argument (inProgress, toDo, blocked, handedOff); /work-status-setup writes it.
 export type BoardTracker = { name: string; command: string }
 export type BoardProject = { jiraInstance?: string; tracker?: BoardTracker; githubOwners?: string[]; boardUrl?: string; boardName?: string; slackWorkspace?: string; people?: string[] }
 export const projectFor = (config: { projects?: Record<string, BoardProject> } & BoardProject, cwd: string): BoardProject | null => {
@@ -228,7 +228,7 @@ export const groupWaiting = (snap: BoardSnap | null, rows: readonly WaitingRow[]
 
 // What "They replied" puts in the prompt: /handle-slack reads the reply, acts on it and clears the row.
 export const repliedPrompt = (who: string, item: WaitingItem) =>
-  `/handle-slack ${who}: reply to my ask "${item.detail}"${item.url === '' ? '' : ` ${item.url}`} (board row ${item.rowId ?? ''})`
+  `/handle-slack ${who}: reply to my ask "${item.detail}"${item.url === '' ? '' : ` ${item.url}`} (work-status row ${item.rowId ?? ''})`
 
 export const ageOf = (since: number, now: number) => {
   const m = Math.max(0, Math.round((now - since) / 60_000))

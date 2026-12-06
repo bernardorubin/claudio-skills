@@ -23,10 +23,10 @@
       "description": "Show Claude's animated pixel mascot above the prompt, right of the usage bars: it acts out what Claude is doing, and waits for you when Claude needs an approval or an answer. Off by default.",
       "default": false
     },
-    "board": {
+    "workStatus": {
       "type": "boolean",
-      "title": "Board",
-      "description": "Add /board: a pane with your Jira tickets in progress and to do, your open PRs, and what waits on whom (including Slack asks you sent that are still unanswered). Reads Jira through jira-curl and GitHub through gh, per project as set in ~/.config/claudio/board.json.",
+      "title": "Work status",
+      "description": "Add /work-status: a pane with your tickets in progress, blocked, handed off and to do, your open PRs, and the Slack asks you sent that are still unanswered. Reads Jira through jira-curl or any other tracker through a command /work-status-setup writes, and GitHub through gh, per project as set in ~/.config/claudio/work-status.json.",
       "default": true
     },
     "sentDays": {

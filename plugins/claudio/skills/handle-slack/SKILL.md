@@ -1,6 +1,6 @@
 ---
 name: handle-slack
-description: Use when the user says someone messaged them and wants it handled, like "Alexa messaged me, check Slack", "Nick replied, see what he said", or passes a Slack link. Reads what that person sent, works out what it needs, and does it: drafts the reply, files a ticket in the project's tracker (checked against it first) and drafts the reply with its link, or builds the change through shipit and replies once it's up. Also what the /board pane's "They replied" button runs for an ask the user sent. Drafts Slack messages, never sends them. Triggers on "<name> messaged me", "check Slack for <name>", "handle <name>'s message", "/handle-slack".
+description: Use when the user says someone messaged them and wants it handled, like "Alexa messaged me, check Slack", "Nick replied, see what he said", or passes a Slack link. Reads what that person sent, works out what it needs, and does it: drafts the reply, files a ticket in the project's tracker (checked against it first) and drafts the reply with its link, or builds the change through shipit and replies once it's up. Also what the /work-status pane's "They replied" button runs for an ask the user sent. Drafts Slack messages, never sends them. Triggers on "<name> messaged me", "check Slack for <name>", "handle <name>'s message", "/handle-slack".
 ---
 
 # Handle a Slack message
@@ -11,8 +11,8 @@ since the last check and suggests, this skill takes the one message the user poi
 ## Arguments
 
 `$ARGUMENTS` is any of: a person's name ("Alexa"), a Slack link to the message or thread, or the
-line the `/board` pane writes for an ask that got a reply:
-`<who>: reply to my ask "<what>" <link> (board row <id>)`.
+line the `/work-status` pane writes for an ask that got a reply:
+`<who>: reply to my ask "<what>" <link> (work-status row <id>)`.
 
 ## Step 1: Find the message
 
@@ -22,7 +22,7 @@ line the `/board` pane writes for an ask that got a reply:
   (`slack_search_public_and_private` with `from:<@USER_ID>`, `sort: timestamp`). Read each
   candidate's thread. If more than one is plausibly "the" message, list them in one line each and
   ask which.
-- **A board row**: read the thread at the link and take the replies posted after the user's ask.
+- **A work-status row**: read the thread at the link and take the replies posted after the user's ask.
 
 Quote back, in one line, what you're handling and from whom, with the permalink.
 
@@ -61,11 +61,11 @@ recommended option first:
   (or shipped), draft the reply with its link.
 - **Investigation**: hand to `/investigate` with the thread; it drafts the reply.
 
-## Step 4: Clear the board
+## Step 4: Clear the work-status row
 
-If this started from a `/board` row (`board row <id>` in the arguments), remove that row from
+If this started from a `/work-status` row (`work-status row <id>` in the arguments), remove that row from
 `~/.config/claudio/waiting-on.json` (keep `seen` as it is). If it started from a name and the
-board has a row from that person whose thread now has their reply, remove it too.
+work-status pane has a row from that person whose thread now has their reply, remove it too.
 
 ## Boundaries
 

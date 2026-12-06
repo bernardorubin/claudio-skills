@@ -112,9 +112,9 @@ const startSlackDrafts = async ($: EngineInterface, sentDays: number) => {
   $.clock.every(3_000, () => void refresh($).catch(() => undefined))
 }
 
-// ── board: the /board pane, what's in progress, what waits on whom, what's next ──
+// ── work status: the /work-status pane, what's in progress, what waits on whom, what's next ──
 
-const BOARD = 'board'
+const BOARD = 'work-status'
 const board = atom({ plugin: 'claudio', key: 'board' } as const, null)
 const waiting = atom({ plugin: 'claudio', key: 'waiting' } as const, [])
 // The sections folded shut, kept in the store so they stay folded in the next session.
@@ -143,7 +143,7 @@ const jiraSearch = async ($: EngineInterface, instance: string, jql: string) =>
   parseIssues(output(await runCli($, ['jira-curl', instance, 'GET', `/rest/api/3/search/jql?jql=${encodeURIComponent(jql)}&fields=${JIRA_FIELDS}&maxResults=50`]), 'jira-curl'))
 
 // Any other tracker: its command, once per list. Its auth lives where the command reads it (a
-// keychain item, the tool's own login), never in board.json.
+// keychain item, the tool's own login), never in work-status.json.
 const trackerList = async ($: EngineInterface, tracker: BoardTracker, list: string) => {
   try {
     return parseTrackerList(output(await runCli($, ['/bin/zsh', '-c', `${tracker.command} ${list}`]), tracker.name))
@@ -152,13 +152,15 @@ const trackerList = async ($: EngineInterface, tracker: BoardTracker, list: stri
   }
 }
 
-// Per-project settings in ~/.config/claudio/board.json, picked by the session's folder: which
+// Per-project settings in ~/.config/claudio/work-status.json (board.json before the rename), picked by the session's folder: which
 // tracker (a jira-curl instance or a tracker command), which GitHub owners' PRs, and the tracker
 // board's link. A folder with no
 // entry still gets a board: PRs from the owners in its git remotes, and the Slack asks.
 const boardProject = async ($: EngineInterface): Promise<{ project: BoardProject; configured: boolean }> => {
   const cwd = await $.session.cwd()
-  const raw = await $.fs.read(`${await configDir($)}/board.json`).catch(() => null)
+  const dir = await configDir($)
+  const readOr = (path: string) => $.fs.read(path).catch(() => '')
+  const raw = (await readOr(`${dir}/work-status.json`)) || (await readOr(`${dir}/board.json`)) || null
   let project: BoardProject | null = null
   try {
     project = raw === null ? null : projectFor(JSON.parse(raw) as Parameters<typeof projectFor>[0], cwd)
@@ -179,7 +181,7 @@ const refreshBoard = async ($: EngineInterface) => {
       ? Promise.all([JQL.inProgress, JQL.toDo, JQL.blocked, JQL.handedOff].map(q => jiraSearch($, jiraInstance, q)))
       : tracker !== undefined
         ? Promise.all(TRACKER_LISTS.map(list => trackerList($, tracker, list)))
-        : Promise.reject(new Error(configured ? 'No tracker set for this project: run /board-setup to add one.' : 'No tracker yet: set this project up to see its tickets.'))
+        : Promise.reject(new Error(configured ? 'No tracker set for this project: run /work-status-setup to add one.' : 'No tracker yet: set this project up to see its tickets.'))
   const owners = githubOwners.flatMap(o => ['--owner', o])
   const github = runCli($, ['gh', 'search', 'prs', '--author=@me', '--state=open', ...owners, '--limit', '50', '--json', 'number,title,url,isDraft,updatedAt,repository']).then(r =>
     parsePrs(output(r, 'gh')),
@@ -268,7 +270,7 @@ const toggleOpen = async ($: EngineInterface, row: string) => {
 }
 
 const startBoard = async ($: EngineInterface) => {
-  await $.command.register({ name: 'board', description: "Show what's in progress, what waits on whom, and what's next" })
+  await $.command.register({ name: 'work-status', description: "Show your work's status: what's in progress, blocked, handed off and next" })
   const saved = await $.store.get('boardFolded').catch(() => undefined)
   if (Array.isArray(saved)) await update($, folded, () => saved.filter((s): s is string => typeof s === 'string'))
   const savedTab = await $.store.get('boardTab').catch(() => undefined)
@@ -464,7 +466,7 @@ export const register: Register = (on, options) => {
   const showUsage = options.usageBars === true
   const showPet = options.pet === true
   const sentDays = Number(options.sentDays ?? 1)
-  const showBoard = options.board !== false
+  const showBoard = options.workStatus !== false
 
   on('session.start', async ($, e, next) => {
     const ran = await next(e)
@@ -616,8 +618,8 @@ export const register: Register = (on, options) => {
   })
 
   if (showBoard) {
-    on('command.run', { command: 'board' }, async $ => {
-      const placed = await $.ui.open({ id: BOARD, title: 'Board', closeOnEscape: true, focus: true })
+    on('command.run', { command: 'work-status' }, async $ => {
+      const placed = await $.ui.open({ id: BOARD, title: 'Work status', closeOnEscape: true, focus: true })
       void refreshBoard($).catch(() => undefined)
       return { text: placed.isPlaced ? 'The board is open' : `The board isn't shown here: ${placed.reason}` }
     }).catch(() => ({ text: 'The board could not be opened from this session.' }))
@@ -881,7 +883,7 @@ export const register: Register = (on, options) => {
           <Box flexDirection="column" gap={1}>
             <Box justifyContent="space-between" alignItems="center">
               <Text size="title" weight="semibold">
-                🗂️ Board
+                🗂️ Work status
               </Text>
               <Box gap={1} alignItems="center">
                 <Text size="caption" color="text-muted">
@@ -900,7 +902,7 @@ export const register: Register = (on, options) => {
                   {snap.owners.length > 0 ? ` from ${snap.owners.join(', ')}` : ' from every repo'} and your Slack asks.
                 </Text>
                 <Box>
-                  <Button key="setup" label="⚙️ Set up this project" variant="primary" onPress={() => void $.prompt.fill({ text: '/board-setup', mode: 'replace' })} />
+                  <Button key="setup" label="⚙️ Set up this project" variant="primary" onPress={() => void $.prompt.fill({ text: '/work-status-setup', mode: 'replace' })} />
                 </Box>
               </Box>
             )}

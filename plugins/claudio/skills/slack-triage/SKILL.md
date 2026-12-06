@@ -120,9 +120,9 @@ it names. Read the plausible matches before deciding.
 | A Done ticket that built this, and this asks for more | New, linked to the Done one. |
 | Nothing after three searches | New: a proposed title and one line of scope. |
 
-## Step 5.5: Clear the board's answered asks
+## Step 5.5: Clear the work-status pane's answered asks
 
-claudio's `/board` pane lists the user's sent Slack asks still waiting on a reply, in
+claudio's `/work-status` pane lists the user's sent Slack asks still waiting on a reply, in
 `~/.config/claudio/waiting-on.json` (`{ "rows": [...], "seen": [...] }`; each row has `who`,
 `what`, `whereUrl` and `since` in epoch milliseconds). Skip this step when the file doesn't exist.
 
@@ -130,7 +130,7 @@ For each row with a Slack `whereUrl`, read that thread or DM with the Slack MCP'
 anyone other than the user posted after `since`, the ask is answered: remove the row. Write the file
 back with only `rows` changed (keep `seen` as it is), and list the answered ones in the report as
 one line: `Answered since sent: Nick (#team-software, rotate the backend keys), ...`. Rows without
-a link stay for the user to clear with the board's Done button.
+a link stay for the user to clear with the pane's Dismiss button.
 
 ## Step 6: Report
 
