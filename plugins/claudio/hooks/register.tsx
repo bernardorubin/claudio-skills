@@ -758,9 +758,8 @@ export const register: Register = (on, options) => {
       const personPicker = (key: string, label: string, command: string) => (
         <Select
           key={key}
-          label={label}
           value=""
-          options={[{ value: '', label: 'pick someone' }, ...pickable.map(name => ({ value: name, label: name })), { value: SOMEONE_ELSE, label: 'Someone else…' }]}
+          options={[{ value: '', label }, ...pickable.map(name => ({ value: name, label: name })), { value: SOMEONE_ELSE, label: 'Someone else…' }]}
           onSelect={value => value !== '' && fill(value === SOMEONE_ELSE ? `${command} ` : `${command} ${value}`)}
         />
       )
@@ -834,19 +833,18 @@ export const register: Register = (on, options) => {
               </Box>
             )}
             <Box gap={1} flexWrap="wrap" alignItems="center">
-              <Button key="cmd-/shipit" label="🚀 Ship it" variant="primary" onPress={() => fill('/shipit')} />
+              <Button key="cmd-/shipit" label="🚀 Ship it" onPress={() => fill('/shipit')} />
               {SESSION_COMMANDS.map(([label, command]) => (
-                <Button key={`cmd-${command}`} label={label} plain onPress={() => fill(command)} />
+                <Button key={`cmd-${command}`} label={label} onPress={() => fill(command)} />
               ))}
             </Box>
             <Box gap={1} flexWrap="wrap" alignItems="center">
               {personPicker('review-who', '🔍 Review & promote', '/review-and-promote')}
-              {personPicker('handle-who', '💬 Handle a message from', '/handle-slack')}
+              {personPicker('handle-who', '💬 Handle a message', '/handle-slack')}
               <Select
                 key="triage"
-                label="🧭 Triage"
                 value=""
-                options={[{ value: '', label: 'pick what to check' }, ...TRIAGE_COMMANDS.map(([label, command]) => ({ value: command, label }))]}
+                options={[{ value: '', label: '🧭 Triage' }, ...TRIAGE_COMMANDS.map(([label, command]) => ({ value: command, label }))]}
                 onSelect={value => value !== '' && fill(value)}
               />
             </Box>
