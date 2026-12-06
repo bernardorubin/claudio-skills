@@ -110,7 +110,7 @@ Always rebases over merging so history stays linear.
 ## Claude meta
 
 ### `/claude-learn`
-Reviews the current session and documents valuable learnings into the right CLAUDE.md files (global, project root, or module). Helps future sessions start smarter.
+Reviews the current session and documents valuable learnings into the right CLAUDE.md files (global, project root, or module). Helps future sessions start smarter. Then it reads your own prompts from this project's sessions in the last 14 days, finds multi-step asks you made three or more times, and proposes a skill for each (its name, your words as the trigger, the skills it would chain); it creates only the ones you pick. `/wrap-session` runs it, so learning doesn't depend on remembering to.
 
 ```
 /claude-learn                # Review whole session
@@ -203,10 +203,10 @@ A deliberate end-of-session sweep that files everything valuable from the **whol
 Complementary to `/save-session-to-worklog`: the worklog records *what you did* (standups/invoicing, `raw/work-logs/`); `save-to-vault` records *what you learned* (cross-linked domain knowledge, `wiki/`). Running both at session end is a reasonable habit.
 
 ### `/wrap-session`
-The "do both" end-of-session command, for when you'd otherwise type `/save-session-to-worklog` and `/save-to-vault` back to back. It's a thin conductor: it invokes `save-session-to-worklog` first (forwarding any args — freetext notes, `--project`, `--dry`), then `save-to-vault`, then cleans up the Desktop, then gives one combined report. The cleanup moves to the Trash (never `rm`) only what this session wrote to `~/Desktop` and is done with, such as screenshots already uploaded to the ticket or PR or a `pr-description.md` that is now on the PR; it keeps your own files, handoff docs, worklogs, `weekly-summaries/`, `slack-drafts/`, and anything it isn't sure about. It reimplements neither; each sub-skill's rules (project detection, vault routing, dedup, git-sync) apply unchanged. `--dry` previews the worklog, skips the vault write, and lists what the cleanup would trash without moving it.
+The "do both" end-of-session command, for when you'd otherwise type `/save-session-to-worklog` and `/save-to-vault` back to back. It's a thin conductor: it invokes `save-session-to-worklog` first (forwarding any args — freetext notes, `--project`, `--dry`), then `save-to-vault`, then `claude-learn` (CLAUDE.md learnings and skill candidates), then cleans up the Desktop, then gives one combined report. The cleanup moves to the Trash (never `rm`) only what this session wrote to `~/Desktop` and is done with, such as screenshots already uploaded to the ticket or PR or a `pr-description.md` that is now on the PR; it keeps your own files, handoff docs, worklogs, `weekly-summaries/`, `slack-drafts/`, and anything it isn't sure about. It reimplements neither; each sub-skill's rules (project detection, vault routing, dedup, git-sync) apply unchanged. `--dry` previews the worklog, skips the vault write, lists the CLAUDE.md updates and skill candidates without writing them, and lists what the cleanup would trash without moving it.
 
 ```
-/wrap-session                                  # Worklog + vault sweep in one pass
+/wrap-session                                  # Worklog, vault sweep and learnings in one pass
 /wrap-session also paired with Ana on the API  # Forwards the note to the worklog step
 /wrap-session --dry                            # Preview the worklog, write nothing
 ```

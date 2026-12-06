@@ -1,11 +1,11 @@
 ---
 name: claude-learn
-description: Use when the user wants to document learnings from the current session into CLAUDE.md files, making future Claude sessions smarter. Triggers on phrases like "document what we learned", "update CLAUDE.md with this learning", "save this to CLAUDE.md", "claude-learn", "review the session for learnings", "what should we document from this session".
+description: Use when the user wants to document learnings from the current session into CLAUDE.md files, making future Claude sessions smarter, and to find asks they keep repeating that could become a skill. Runs as part of wrap-session. Triggers on phrases like "document what we learned", "update CLAUDE.md with this learning", "save this to CLAUDE.md", "claude-learn", "review the session for learnings", "what should we document from this session".
 ---
 
 # Claude Learn
 
-Review the current session and document valuable learnings to CLAUDE.md files, making future Claude sessions smarter.
+Review the current session and document valuable learnings to CLAUDE.md files, making future Claude sessions smarter. Then look across recent sessions for asks the user keeps repeating, and propose a skill for each.
 
 ## Usage
 
@@ -76,6 +76,33 @@ For each learning, write a concise addition:
 1. Edit the target CLAUDE.md file
 2. Confirm what was added using the output format below
 
+### Step 7: Skill candidates
+
+Look for multi-step asks the user keeps making by hand, in this session and in this project's
+sessions from the last 14 days. Read only the user's prompts from the transcripts:
+
+```bash
+D="$HOME/.claude/projects/$(pwd | sed 's#[^A-Za-z0-9]#-#g')"
+find "$D" -maxdepth 1 -name '*.jsonl' -mtime -14 -size -300M -print0 |
+  xargs -0 grep -h '"type":"user"' |
+  jq -r 'select(.type=="user" and (.isMeta|not)) | .message.content
+    | if type=="string" then . else (map(select(.type=="text") | .text) | join(" ")) end
+    | gsub("\\s+"; " ") | .[0:300]' 2>/dev/null |
+  grep -v -E '^ ?$|^<|^\[Request interrupted|automated run of a scheduled task'
+```
+
+A candidate is the same kind of ask, three times or more, with the same steps and different
+details ("Sam messaged me, review his work and promote accordingly" on different days). Skip one-offs,
+asks an installed skill already covers (check the session's skill list), and asks that are only
+one tool call.
+
+For each candidate, propose a skill in one numbered line: a name, the user's own words as its
+trigger, the steps it would chain (naming the existing skills it would call), how many times the ask
+came up, and one example. Ask which to create. Create only the ones the user picks, with the
+skill-authoring skill the session has (`skill-creator`, `writing-skills`), in the plugin or
+folder where the user keeps their skills (a plugin repo they maintain; otherwise
+`~/.claude/skills/<name>/SKILL.md`). With no candidates, say so in one line.
+
 ## Output Format
 
 ```markdown
@@ -91,6 +118,9 @@ For each learning, write a concise addition:
 
 ### Skipped (already documented or not valuable):
 - [item] - [reason]
+
+### Skill candidates:
+1. `/name`: "[the user's words]" — chains [skill → skill], asked [n] times (e.g. "[example]")
 
 ### No updates needed:
 Nothing worth documenting from this session.
