@@ -2,7 +2,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, SessionContextUsage, SessionRateLimit } from 'claude-code'
 
 import type { BoardIssue, BoardPr, BoardSnap, Draft, Flash, RecentPerson, UsageSnap, WaitingRow } from '../types'
-import { JIRA_FIELDS, JQL, STALE_MS, TRACKER_LISTS, mcpText, parseTrackerList, prLabel, ageOf, groupWaiting, mergePeople, ownersFromRemotes, reasonSummary, parseIssues, parsePrs, peopleOf, pickerPeople, projectFor, repliedPrompt, waitingRowFromDraft, workspaceOf } from './board'
+import { JIRA_FIELDS, JQL, STALE_MS, TRACKER_LISTS, inWorkspace, mcpText, parseTrackerList, prLabel, ageOf, groupWaiting, mergePeople, ownersFromRemotes, reasonSummary, parseIssues, parsePrs, peopleOf, pickerPeople, projectFor, repliedPrompt, waitingRowFromDraft, workspaceOf } from './board'
 import type { BoardJiraMcp, BoardProject, BoardTracker, WaitingItem } from './board'
 import { MENTION, clipboardScript, labelOf, mentionBlocks, splitDraft } from './slack-html'
 import { captionOf, lookOf, mascotOf, mascotPx, mascotSvg, moodOf, petColor, petFrame, signatureOf } from './pet'
@@ -754,7 +754,7 @@ export const register: Register = (on, options) => {
         return (
           <Box key={`row-${r.id}`} flexDirection="column">
             <Box gap={1} alignItems="flex-start">
-              <Box flexGrow={1} flexShrink={1} minWidth={0} alignItems="flex-start">
+              <Box flexGrow={1} flexShrink={1} minWidth={0} alignItems="flex-start" gap={1}>
                 <Box flexShrink={0}>
                   <Text color="inactive">{isOpen ? '▾ ' : '▸ '}</Text>
                   {r.href !== '' ? <Link href={r.href} label={r.label} /> : <Text color="suggestion">{r.label}</Text>}
@@ -868,10 +868,12 @@ export const register: Register = (on, options) => {
       }
       // a picker of the people you work with lately; a pick runs "<command> <name>", and
       // Someone else… puts the command in the prompt for the name to be typed
+      // the asks file is shared by every project: show the ones sent in this project's Slack workspace
+      const asks = rows.filter(r => inWorkspace(r.whereUrl, snap.slackWorkspace))
       const pickable = pickerPeople(
         snap,
         [...recent, ...unsent.flatMap(d => peopleOf(d.name, d.text).map(name => ({ name, at: d.mtimeMs, workspace: workspaceOf(d.text) })))],
-        rows,
+        asks,
       )
       const personPicker = (key: string, label: string, command: string) => (
         <Select
@@ -885,7 +887,7 @@ export const register: Register = (on, options) => {
       const working = new Set(snap.inProgress.map(i => i.key))
       const loosePrs = snap.prs.filter(p => p.isDraft && (p.ticket === null || !working.has(p.ticket)))
       // what blocks you (a reply, a review, a blocking ticket) apart from what you handed off
-      const groups = groupWaiting(snap, rows, now)
+      const groups = groupWaiting(snap, asks, now)
       const only = (keep: (reason: WaitingItem['reason']) => boolean) => groups.map(g => ({ ...g, items: g.items.filter(i => keep(i.reason)) })).filter(g => g.items.length > 0)
       const blockedGroups = only(reason => reason !== 'finish')
       const handedGroups = only(reason => reason === 'finish')

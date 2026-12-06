@@ -1,7 +1,7 @@
 import { expect, mock, test } from 'claude-code/testing'
 
 import type { BoardSnap } from '../types'
-import { ageOf, groupWaiting, mcpText, mergePeople, ownersFromRemotes, parseIssues, parsePrs, parseTrackerList, peopleOf, pickerPeople, placeOf, projectFor, waitingRowFromDraft, workspaceOf } from './board'
+import { ageOf, groupWaiting, inWorkspace, mcpText, mergePeople, ownersFromRemotes, parseIssues, parsePrs, parseTrackerList, peopleOf, pickerPeople, placeOf, projectFor, waitingRowFromDraft, workspaceOf } from './board'
 
 const issue = (key: string, status: string, assignee: string | null, extra: object = {}) => ({
   key,
@@ -133,6 +133,8 @@ test('drops Slack asks older than 30 days, lists who the pickers offer, and pick
   ]
   expect(pickerPeople(snapFor('acme-grid'), drafted, [])).toEqual(['Ana', 'Sam Lee', 'Dana', 'Maya']) // newest first; Kim is another workspace
   expect(pickerPeople(snapFor(null), drafted, [])).toContain('Kim')
+  // an ask shows only in the project whose Slack workspace it went to; one with no Slack link shows everywhere
+  expect([inWorkspace('https://acme-grid.enterprise.slack.com/archives/C1/p1', 'acme-grid'), inWorkspace('https://acme-grid.enterprise.slack.com/team/U1', 'other'), inWorkspace('', 'other'), inWorkspace('https://acme-grid.enterprise.slack.com/archives/C1/p1', null)]).toEqual([true, false, true, true])
   expect(workspaceOf('---\npost_in: [#eng](https://acme-grid.enterprise.slack.com/archives/C1/p1)\n---\nhi')).toBe('acme-grid.enterprise.slack.com')
   expect(mergePeople([{ name: 'Sam', at: 1 }, { name: 'Ana', at: 2 }], [{ name: 'Sam Lee', at: 3 }, { name: 'Ana', at: 1 }])).toEqual([
     { name: 'Sam Lee', at: 3 },
