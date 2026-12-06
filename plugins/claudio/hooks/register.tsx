@@ -322,6 +322,19 @@ const toggleOpen = async ($: EngineInterface, row: string) => {
   await update($, expanded, () => (now.includes(row) ? now.filter(r => r !== row) : [...now, row]))
 }
 
+// The first open in a folder with no settings starts its setup, once: a project you chose not to
+// set up isn't asked again (the pane's Set up button still runs it).
+const needsSetup = async ($: EngineInterface) => {
+  const { configured, error } = await boardProject($)
+  if (configured || error !== null) return false
+  const cwd = await $.session.cwd()
+  const saved = await $.store.get('workStatusSetupOffered').catch(() => undefined)
+  const offered = Array.isArray(saved) ? saved.filter((s): s is string => typeof s === 'string') : []
+  if (offered.includes(cwd)) return false
+  await $.store.set('workStatusSetupOffered', [...offered, cwd])
+  return true
+}
+
 const startBoard = async ($: EngineInterface, interactive: boolean) => {
   await $.command.register({ name: 'work-status', description: "Show your work's status: what's in progress, blocked, handed off and next" })
   const saved = await $.store.get('workStatusFolded').catch(() => undefined)
@@ -338,7 +351,7 @@ const startBoard = async ($: EngineInterface, interactive: boolean) => {
   await scan($)
 }
 
-// The buttons put a command in the prompt box; the engine has no call that submits one, so Enter runs it.
+// The buttons run their command as the user would type it (`$.command.run`; a running turn finishes first).
 // Two rows: Ship it and the session commands, then the person pickers and Triage.
 const SOMEONE_ELSE = '__someone_else__'
 const SESSION_COMMANDS = [
@@ -678,7 +691,12 @@ export const register: Register = (on, options) => {
     on('command.run', { command: 'work-status' }, async $ => {
       const placed = await $.ui.open({ id: BOARD, title: 'Work status', closeOnEscape: true, focus: true })
       void refreshBoard($).catch(() => undefined)
-      return { text: placed.isPlaced ? 'Work status is open' : `Work status isn't shown here: ${placed.reason}` }
+      // a command can't run another from its own hook (it would wait on itself): the setup starts
+      // just after this one answers
+      const setup = await needsSetup($).catch(() => false)
+      if (setup) $.clock.after(1, () => void $.command.run({ command: 'work-status-setup', args: '' }).catch(() => undefined))
+      if (!placed.isPlaced) return { text: `Work status isn't shown here: ${placed.reason}` }
+      return { text: setup ? 'Work status is open; setting this project up' : 'Work status is open' }
     }).catch(() => ({ text: 'Work status could not be opened from this session.' }))
 
     on('ui.render', { component: 'Pane', requestId: BOARD }, async ($, e) => {
@@ -771,6 +789,12 @@ export const register: Register = (on, options) => {
         )
       }
       const more = (text: string) => text.split('\n').slice(1).filter(l => l.trim() !== '')
+      // a button runs its command line (`/name args`); only "Someone else…" fills the prompt, for the
+      // name to be typed
+      const run = (line: string) => {
+        const [, command = '', args = ''] = /^\/(\S+)\s*([\s\S]*)$/.exec(line) ?? []
+        void $.command.run({ command, args })
+      }
       const fill = (text: string) => void $.prompt.fill({ text, mode: 'replace' })
       // an open row's one line: its facts and its own skill buttons (which carry the row's ticket or
       // PR into the command)
@@ -778,7 +802,7 @@ export const register: Register = (on, options) => {
         <Box key="bar" gap={1} flexWrap="wrap" alignItems="center">
           {b.meta !== undefined && b.meta !== '' && <Text color="inactive">{b.meta}</Text>}
           {(b.commands ?? []).map(([label, command]) => (
-            <Button key={`act-${id}-${command}`} label={label} onPress={() => fill(command)} />
+            <Button key={`act-${id}-${command}`} label={label} onPress={() => run(command)} />
           ))}
           {b.extra}
         </Box>
@@ -823,7 +847,7 @@ export const register: Register = (on, options) => {
               </Text>,
               rowBar(`wait-${item.rowId}`, {
                 extra: [
-                  <Button key={`replied-${item.rowId}`} label="💬 They replied" onPress={() => fill(repliedPrompt(person, item))} />,
+                  <Button key={`replied-${item.rowId}`} label="💬 They replied" onPress={() => run(repliedPrompt(person, item))} />,
                   <Button
                     key={`dismiss-${item.rowId}`}
                     label="✕ Dismiss"
@@ -836,14 +860,14 @@ export const register: Register = (on, options) => {
             ]
           : [rowBar(`wait-${item.url}`, { meta: more(item.full).join(', '), commands: item.reason === 'review' ? [['🔁 Review cycle', `/review-cycle ${item.url}`]] : [] })]
 
-      // A dropdown is an action menu: its unpicked option names the action, and a pick fills the
-      // prompt, then redraws so the dropdown names its action again.
-      const picked = (text: string) => {
-        fill(text)
+      // A dropdown is an action menu: its unpicked option names the action, and a pick runs it, then
+      // redraws so the dropdown names its action again.
+      const picked = (text: string, act: (text: string) => void = run) => {
+        act(text)
         void update($, picks, n => n + 1)
       }
-      // a picker of the people you work with lately; a pick puts "<command> <name>" in the prompt,
-      // Someone else… leaves the name to type
+      // a picker of the people you work with lately; a pick runs "<command> <name>", and
+      // Someone else… puts the command in the prompt for the name to be typed
       const pickable = pickerPeople(
         snap,
         [...recent, ...unsent.flatMap(d => peopleOf(d.name, d.text).map(name => ({ name, at: d.mtimeMs, workspace: workspaceOf(d.text) })))],
@@ -854,7 +878,7 @@ export const register: Register = (on, options) => {
           key={key}
           value=""
           options={[{ value: '', label }, ...pickable.map(name => ({ value: name, label: name })), { value: SOMEONE_ELSE, label: 'Someone else…' }]}
-          onSelect={value => value !== '' && picked(value === SOMEONE_ELSE ? `${command} ` : `${command} ${value}`)}
+          onSelect={value => value !== '' && (value === SOMEONE_ELSE ? picked(`${command} `, fill) : picked(`${command} ${value}`))}
         />
       )
 
@@ -971,18 +995,19 @@ export const register: Register = (on, options) => {
                   {snap.owners.length > 0 ? ` from ${snap.owners.join(', ')}` : ' from every repo'} and your Slack asks.
                 </Text>
                 <Box>
-                  <Button key="setup" label="⚙️ Set up this project" variant="primary" onPress={() => fill('/work-status-setup')} />
+                  <Button key="setup" label="⚙️ Set up this project" variant="primary" onPress={() => run('/work-status-setup')} />
                 </Box>
               </Box>
             )}
             <Box gap={1} flexWrap="wrap" alignItems="center">
               {SESSION_COMMANDS.map(([label, command]) => (
-                <Button key={`cmd-${command}`} label={label} onPress={() => fill(command)} />
+                <Button key={`cmd-${command}`} label={label} onPress={() => run(command)} />
               ))}
             </Box>
             <Box gap={1} flexWrap="wrap" alignItems="center">
               {personPicker('review-who', '🔍 Review & promote', '/review-and-promote')}
               {personPicker('handle-who', '💬 Handle a message', '/handle-slack')}
+              {personPicker('assign-who', '📌 Assign next to', '/assign-next')}
               <Select
                 key="triage"
                 value=""
