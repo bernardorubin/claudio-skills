@@ -418,7 +418,9 @@ A pane beside the chat with where your work stands, read live from Jira and GitH
 - **Sections fold**: the ▾ beside a heading folds it shut (the count stays), and folds carry into the next session. **Open board** opens the project's tracker board; **Refresh** refetches Jira and GitHub and rescans sent drafts now.
 - **To do**: your To Do tickets in Jira's rank order (up to 15).
 
-Slack asks come from your drafts: once you press Sent (in the `/slack-drafts` pane or on the phone page) on a draft that tags someone or asks a question, the board adds a row from its `tag` and `post_in` lines. `/slack-triage` removes the rows that got a reply, and each row has a Done button. They live in `~/.config/claudio/waiting-on.json`.
+Every row opens on a click to its whole text, details and links (Open in Jira, on GitHub, in Slack).
+
+Slack asks come from your drafts: once you press Sent (in the `/slack-drafts` pane or on the phone page) on a draft that tags someone or asks a question, the board adds a row from its `tag` and `post_in` lines, linked to the thread (or the person's profile). Open an ask and press **💬 They replied** to put a message in your prompt asking Claude to read the reply, tell you what it says and clear the ask; **✕ Dismiss** clears it without that. `/slack-triage` also clears the asks that got a reply. They live in `~/.config/claudio/waiting-on.json`.
 
 Each project gets its own board, picked by the session's folder. Before a project is set up, the board still shows your PRs (from the owners in the folder's git remotes) and your Slack asks, with a **Set up this project** button that runs `/board-setup`: it asks whose PRs to show, which `jira-curl` instance (or none) and which board link, and writes the project's entry in `~/.config/claudio/board.json`, which you can also edit by hand:
 

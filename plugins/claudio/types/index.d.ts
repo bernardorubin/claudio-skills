@@ -23,7 +23,8 @@ export type BoardSnap = {
   at: number
 }
 // A sent Slack draft still waiting on a reply; /slack-triage drops it once answered.
-export type WaitingRow = { id: string; who: string; what: string; where: string; whereUrl: string; since: number }
+// `what` is the message's first line; `text` the whole message (rows from before 5.5 lack it).
+export type WaitingRow = { id: string; who: string; what: string; text?: string; where: string; whereUrl: string; since: number }
 
 export type UsageSnap = {
   context: { tokens?: number; window: number; percent?: number }
@@ -33,6 +34,6 @@ export type UsageSnap = {
 
 declare module 'claude-code' {
   interface PluginState {
-    'claudio': { drafts: Draft[]; snap: UsageSnap | null; blocked: string | null; tick: number; tool: string | null; plays: number; skill: string | null; outdated: string | null; command: string | null; flash: Flash | null; compacting: boolean; typing: boolean; endedAt: number; board: BoardSnap | null; waiting: WaitingRow[]; folded: string[] }
+    'claudio': { drafts: Draft[]; snap: UsageSnap | null; blocked: string | null; tick: number; tool: string | null; plays: number; skill: string | null; outdated: string | null; command: string | null; flash: Flash | null; compacting: boolean; typing: boolean; endedAt: number; board: BoardSnap | null; waiting: WaitingRow[]; folded: string[]; expanded: string[] }
   }
 }

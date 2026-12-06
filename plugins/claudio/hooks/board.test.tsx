@@ -33,6 +33,7 @@ test('a sent draft that tags someone or asks a question waits on a reply', async
     id: 'nick-1205-1143.md',
     who: 'Nick Conn, Conrad R',
     what: '@Nick @Conrad can one of you rotate the keys?',
+    text: '@Nick @Conrad can one of you rotate the keys?\n\nWhy: ...',
     where: '#team thread',
     whereUrl: 'https://x.slack.com/archives/C1/p1',
     since: 5,
@@ -144,13 +145,19 @@ test('the board lists work in progress, what waits on whom and what is next, and
   // the first fetch runs in the background; flush it
   for (let i = 0; i < 50; i++) await Promise.resolve()
 
-  const ui = await $.ui.mount({ plugin: 'claudio', surface: 'desktop', ...PANE })
+  const ui0 = await $.ui.mount({ plugin: 'claudio', surface: 'desktop', ...PANE })
   for (const text of ['🔨 In progress', '⏳ Waiting on', '📋 To do', 'Nick Conn', 'Jose', 'Reviewers', '💬 Slack reply', '🛠️ to finish', 'HPY-7100 summary', 'HPY-7110 summary', '@Nick can you rotate the backend keys?']) {
-    expect(await ui.find({ type: 'Text', text })).toBeDefined()
+    expect(await ui0.find({ type: 'Text', text })).toBeDefined()
   }
-  const links = (await ui.findAll({ type: 'Link' })).map(l => String(l.props.label))
-  expect(links).toContain('web#668') // the draft PR sits under its ticket
-  expect(links).toContain('api#41')
+  expect(await ui0.find({ type: 'Text', text: 'api#41' })).toBeDefined()
+  // opening a ticket shows its PRs and links; the draft PR sits under its ticket
+  await ui0.press({ key: 'toggle-issue-HPY-7100' })
+  await ui0.unmount()
+  const opened = await $.ui.mount({ plugin: 'claudio', surface: 'desktop', ...PANE })
+  const links = (await opened.findAll({ type: 'Link' })).map(l => String(l.props.label))
+  expect(links).toEqual(expect.arrayContaining(['web#668', 'Open in Jira']))
+  await opened.unmount()
+  const ui = await $.ui.mount({ plugin: 'claudio', surface: 'desktop', ...PANE })
   expect(JSON.parse(files.get('/Users/test/.config/claudio/waiting-on.json') ?? '{}').seen).toEqual(['nick-1205-1143.md'])
 
   await ui.press({ key: 'cmd-/wrap-session' })
@@ -168,10 +175,18 @@ test('the board lists work in progress, what waits on whom and what is next, and
   await folded.unmount()
   const ui2 = await $.ui.mount({ plugin: 'claudio', surface: 'desktop', ...PANE })
 
-  await ui2.press({ key: 'done-nick-1205-1143.md' })
+  // a row opens to its whole message and actions; They replied asks Claude to check Slack
+  expect(await ui2.find({ key: 'replied-nick-1205-1143.md' })).toBeUndefined()
+  await ui2.press({ key: 'toggle-wait-nick-1205-1143.md' })
+  await ui2.unmount()
+  const ui3 = await $.ui.mount({ plugin: 'claudio', surface: 'desktop', ...PANE })
+  await ui3.press({ key: 'replied-nick-1205-1143.md' })
+  expect(filled[1]).toContain('Nick Conn replied on Slack in #team-software')
+  expect(filled[1]).toContain('remove "nick-1205-1143.md" from ~/.config/claudio/waiting-on.json')
+  await ui3.press({ key: 'dismiss-nick-1205-1143.md' })
   for (let i = 0; i < 20; i++) await Promise.resolve()
   expect(JSON.parse(files.get('/Users/test/.config/claudio/waiting-on.json') ?? '{}').rows).toEqual([])
-  await ui2.unmount()
+  await ui3.unmount()
 })
 
 test('a project with no settings still gets a board, from its git remotes, and offers setup', async ($, on) => {

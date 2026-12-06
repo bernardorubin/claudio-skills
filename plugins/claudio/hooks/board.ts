@@ -66,10 +66,12 @@ export const waitingRowFromDraft = (name: string, md: string, sentAt: number): W
   const firstTag = /\]\(([^)\s]+)\)/.exec(header.tag ?? '')?.[1] ?? ''
   const first = body.split('\n').map(l => l.trim()).find(l => l !== '') ?? ''
   const what = first.replace(LINK, '$1')
+  const text = body.trim().replace(LINK, '$1')
   return {
     id: name,
     who: tagged.length > 0 ? tagged.join(', ') : capital(labelOf(name).who),
     what: what.length > 100 ? `${what.slice(0, 99)}…` : what,
+    text: text.length > 1200 ? `${text.slice(0, 1199)}…` : text,
     where: where?.[1] ?? header.post_in ?? '',
     whereUrl: where?.[2] ?? firstTag,
     since: sentAt,
@@ -105,7 +107,8 @@ export const REASON_LABEL: Record<WaitingReason, string> = {
   review: '👀 review or merge',
   blocked: '⛔ blocking',
 }
-export type WaitingItem = { label: string; detail: string; url: string; since: number; reason: WaitingReason; rowId?: string }
+// `detail` is one line for the closed row, `full` everything shown when it opens.
+export type WaitingItem = { label: string; detail: string; full: string; url: string; since: number; reason: WaitingReason; rowId?: string }
 export type WaitingGroup = { person: string; items: WaitingItem[] }
 
 // Everything that waits on someone else, by person, the group with the oldest item first.
@@ -116,19 +119,24 @@ export const groupWaiting = (snap: BoardSnap | null, rows: readonly WaitingRow[]
     if (now > 0 && item.since > 0 && now - item.since > STALE_MS) return
     groups.set(person, [...(groups.get(person) ?? []), item])
   }
-  for (const r of rows) add(r.who, { label: placeOf(r.where), detail: r.what, url: r.whereUrl, since: r.since, reason: 'reply', rowId: r.id })
+  for (const r of rows) add(r.who, { label: placeOf(r.where), detail: r.what, full: r.text ?? r.what, url: r.whereUrl, since: r.since, reason: 'reply', rowId: r.id })
   for (const i of snap?.handedOff ?? [])
-    add(i.assignee ?? 'Unassigned', { label: i.key, detail: `${i.summary} (${i.status})`, url: i.url, since: i.updated, reason: 'finish' })
+    add(i.assignee ?? 'Unassigned', { label: i.key, detail: `${i.summary} (${i.status})`, full: `${i.summary}\nStatus: ${i.status}`, url: i.url, since: i.updated, reason: 'finish' })
   for (const i of snap?.blocked ?? [])
-    add(i.blockedBy.length > 0 ? i.blockedBy.join(', ') : 'Unknown blocker', { label: i.key, detail: i.summary, url: i.url, since: i.updated, reason: 'blocked' })
+    add(i.blockedBy.length > 0 ? i.blockedBy.join(', ') : 'Unknown blocker', { label: i.key, detail: i.summary, full: `${i.summary}\nBlocked by ${i.blockedBy.join(', ') || 'a ticket not linked'}`, url: i.url, since: i.updated, reason: 'blocked' })
   // a ready PR whose ticket isn't in progress waits on a review or a merge
   const working = new Set((snap?.inProgress ?? []).map(i => i.key))
   for (const p of snap?.prs ?? [])
     if (!p.isDraft && (p.ticket === null || !working.has(p.ticket)))
-      add('Reviewers', { label: `${p.repo.split('/').pop()}#${p.number}`, detail: p.title, url: p.url, since: p.updated, reason: 'review' })
+      add('Reviewers', { label: `${p.repo.split('/').pop()}#${p.number}`, detail: p.title, full: `${p.title}\n${p.repo}, ready for review`, url: p.url, since: p.updated, reason: 'review' })
   const oldest = (items: WaitingItem[]) => Math.min(...items.map(i => i.since || Infinity))
   return [...groups].map(([person, items]) => ({ person, items: [...items].sort((a, b) => a.since - b.since) })).sort((a, b) => oldest(a.items) - oldest(b.items))
 }
+
+// What "They replied" puts in the prompt: enough for Claude to find the thread and clear the row.
+export const repliedPrompt = (who: string, item: WaitingItem) =>
+  `${who} replied on Slack${item.label === 'Slack' ? '' : ` in ${item.label}`} to my ask: "${item.detail}"${item.url === '' ? '' : ` (${item.url})`}. ` +
+  `Read the reply and tell me what they said, then remove "${item.rowId ?? ''}" from ~/.config/claudio/waiting-on.json.`
 
 export const ageOf = (since: number, now: number) => {
   const m = Math.max(0, Math.round((now - since) / 60_000))
