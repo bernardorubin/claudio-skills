@@ -1,7 +1,7 @@
 import { expect, mock, test } from 'claude-code/testing'
 
 import type { BoardSnap } from '../types'
-import { ageOf, groupWaiting, ownersFromRemotes, parseIssues, parsePrs, placeOf, projectFor, waitingRowFromDraft } from './board'
+import { ageOf, groupWaiting, mergePeople, ownersFromRemotes, parseIssues, parsePrs, peopleOf, placeOf, projectFor, waitingRowFromDraft } from './board'
 
 const issue = (key: string, status: string, assignee: string | null, extra: object = {}) => ({
   key,
@@ -78,6 +78,12 @@ test('drops waiting rows older than 30 days, and picks the project by folder', a
   ]
   expect(groupWaiting(null, rows, 41 * day)[0]?.items.map(i => i.rowId)).toEqual(['b.md'])
   expect(groupWaiting(null, rows)[0]?.items).toHaveLength(2)
+  expect(peopleOf('nick-1205-1143.md', '---\ntag: [Nick Conn](https://x/U1), [Jo Ann](https://x/U2)\n---\nhi')).toEqual(['Nick Conn', 'Jo Ann'])
+  expect([peopleOf('jose-1204-1813.md', 'hi'), peopleOf('team-software-1205-1150.md', 'hi')]).toEqual([['Jose'], []])
+  expect(mergePeople([{ name: 'Nick', at: 1 }, { name: 'Jose', at: 2 }], [{ name: 'Nick Conn', at: 3 }, { name: 'Jose', at: 1 }])).toEqual([
+    { name: 'Nick Conn', at: 3 },
+    { name: 'Jose', at: 2 },
+  ])
   const config = { jiraInstance: 'old', projects: { '/u/apps/happy': { jiraInstance: 'happy', githubOwners: ['happy-health'] }, '/u/apps/shopdevs': { githubOwners: ['MeyerCorporation'] } } }
   expect(projectFor(config, '/u/apps/happy/hpy-api')).toEqual({ jiraInstance: 'happy', githubOwners: ['happy-health'] })
   expect(projectFor(config, '/u/apps/shopdevs/meyer-dashboard')?.jiraInstance).toBeUndefined()
@@ -143,19 +149,27 @@ test('the board lists work in progress, what waits on whom and what is next, and
   })
 
   await $.session.start({ cwd: '/Users/test', surface: 'desktop', isInteractive: true })
-  // the first fetch runs in the background; flush it
-  for (let i = 0; i < 50; i++) await Promise.resolve()
+  // the first fetch runs in the background; wait for it
+  for (let i = 0; i < 500 && !runs.some(r => r[0] === 'gh'); i++) await Promise.resolve()
+  for (let i = 0; i < 200; i++) await Promise.resolve()
 
   const ui0 = await $.ui.mount({ plugin: 'claudio', surface: 'desktop', ...PANE })
+  const missing: string[] = []
   for (const text of ['🔨 In progress', '🚧 Blocked', '📋 To do', 'Nick Conn', 'Jose', 'Reviewers', '💬 Slack reply', '🛠️ to finish', 'HPY-7100 summary', 'HPY-7110 summary', '@Nick can you rotate the backend keys?']) {
-    expect(await ui0.find({ type: 'Text', text })).toBeDefined()
+    if ((await ui0.find({ type: 'Text', text })) === undefined) missing.push(text)
   }
+  expect(missing).toEqual([])
   expect(await ui0.find({ type: 'Text', text: 'api#41' })).toBeDefined()
   // opening a ticket shows its PRs and links; the draft PR sits under its ticket
   expect((await ui0.find({ key: 'open-board' }))?.props.label).toBe('↗ Open Jira Web Board')
   expect(await ui0.find({ type: 'Text', text: '@Nick' })).toBeDefined() // mentions drawn apart, in purple
   await ui0.press({ key: 'cmd-/vercel-triage' })
   expect(filled).toEqual(['/vercel-triage'])
+  // Handle a message lists the people you messaged lately; a pick hands their name to /handle-slack
+  const picker = await ui0.find({ key: 'handle-who' })
+  expect((picker?.props.options as { value: string }[]).map(o => o.value)).toEqual(['', 'Nick Conn', '__someone_else__'])
+  await ui0.select({ key: 'handle-who', value: 'Nick Conn' })
+  expect(filled).toEqual(['/vercel-triage', '/handle-slack Nick Conn'])
   filled.length = 0
   await ui0.press({ key: 'toggle-issue-HPY-7100' })
   await ui0.unmount()

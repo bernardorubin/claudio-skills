@@ -1,7 +1,7 @@
 // The /board pane's pure parts: reading Jira and GitHub answers, turning a sent Slack draft
 // into a "waiting on" row, and grouping what waits on whom. Its hooks live in register.tsx.
 
-import type { BoardIssue, BoardPr, BoardSnap, WaitingRow } from '../types'
+import type { BoardIssue, BoardPr, BoardSnap, RecentPerson, WaitingRow } from '../types'
 import { draftHeader, labelOf, splitDraft } from './slack-html'
 
 // Jira, through the user's jira-curl instance; currentUser() is whoever that instance signs in as.
@@ -108,6 +108,30 @@ export const REASON_LABEL: Record<WaitingReason, string> = {
   blocked: '⛔ blocking',
 }
 // `detail` is one line for the closed row, `full` everything shown when it opens.
+// The people a draft is to: its tagged names, else the person its file is named for ("nick-1205-1143.md"
+// is Nick). A channel draft ("team-software-…") with no tags names nobody.
+export const peopleOf = (name: string, md: string): string[] => {
+  const tagged = [...(draftHeader(md).tag ?? '').matchAll(LINK)].map(m => m[1] ?? '').filter(Boolean)
+  if (tagged.length > 0) return tagged
+  const who = labelOf(name).who
+  return /^[a-z]+$/.test(who) ? [capital(who)] : []
+}
+
+// Merges newly seen people into the list: one entry per name (first names fold into the full name
+// they start), newest first, at most `max`.
+export const mergePeople = (list: readonly RecentPerson[], seen: readonly RecentPerson[], max = 30): RecentPerson[] => {
+  const byName = new Map<string, RecentPerson>()
+  for (const p of [...list, ...seen]) {
+    const held = byName.get(p.name)
+    if (held === undefined || p.at > held.at) byName.set(p.name, p)
+  }
+  const all = [...byName.values()]
+  return all
+    .filter(p => p.name.includes(' ') || !all.some(o => o.name !== p.name && o.name.startsWith(`${p.name} `)))
+    .sort((a, b) => b.at - a.at)
+    .slice(0, max)
+}
+
 export type WaitingItem = { label: string; detail: string; full: string; url: string; since: number; reason: WaitingReason; rowId?: string }
 export type WaitingGroup = { person: string; items: WaitingItem[] }
 

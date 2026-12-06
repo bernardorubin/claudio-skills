@@ -1,8 +1,8 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, SessionContextUsage, SessionRateLimit } from 'claude-code'
 
-import type { BoardIssue, BoardPr, BoardSnap, Draft, Flash, UsageSnap, WaitingRow } from '../types'
-import { JIRA_FIELDS, JQL, REASON_LABEL, ageOf, groupWaiting, ownersFromRemotes, parseIssues, parsePrs, projectFor, repliedPrompt, waitingRowFromDraft } from './board'
+import type { BoardIssue, BoardPr, BoardSnap, Draft, Flash, RecentPerson, UsageSnap, WaitingRow } from '../types'
+import { JIRA_FIELDS, JQL, REASON_LABEL, ageOf, groupWaiting, mergePeople, ownersFromRemotes, parseIssues, parsePrs, peopleOf, projectFor, repliedPrompt, waitingRowFromDraft } from './board'
 import type { BoardProject } from './board'
 import { MENTION, clipboardScript, labelOf, mentionBlocks, splitDraft } from './slack-html'
 import { captionOf, lookOf, mascotOf, mascotPx, mascotSvg, moodOf, petColor, petFrame, signatureOf } from './pet'
@@ -121,6 +121,8 @@ const waiting = atom({ plugin: 'claudio', key: 'waiting' } as const, [])
 const folded = atom({ plugin: 'claudio', key: 'folded' } as const, [])
 // The rows opened to their full text and details, for this session.
 const expanded = atom({ plugin: 'claudio', key: 'expanded' } as const, [])
+// People the user messaged lately, from their sent drafts, for the Handle a message picker.
+const people = atom({ plugin: 'claudio', key: 'people' } as const, [])
 
 const configDir = async ($: EngineInterface) => `${await home($)}/.config/claudio`
 
@@ -187,21 +189,22 @@ const refreshBoard = async ($: EngineInterface) => {
 
 // Slack asks still waiting on a reply, in a file /slack-triage can edit too. `seen` holds the sent
 // drafts already read, since sent drafts move to the Trash after a day.
-type WaitingFile = { rows: WaitingRow[]; seen: string[] }
+type WaitingFile = { rows: WaitingRow[]; seen: string[]; people?: RecentPerson[] }
 const waitingPath = async ($: EngineInterface) => `${await configDir($)}/waiting-on.json`
 const readWaiting = async ($: EngineInterface): Promise<WaitingFile> => {
   const raw = await $.fs.read(await waitingPath($)).catch(() => null)
   try {
     const f = raw === null ? null : (JSON.parse(raw) as Partial<WaitingFile>)
-    return { rows: f?.rows ?? [], seen: f?.seen ?? [] }
+    return { rows: f?.rows ?? [], seen: f?.seen ?? [], people: f?.people ?? [] }
   } catch {
-    return { rows: [], seen: [] }
+    return { rows: [], seen: [], people: [] }
   }
 }
 const writeWaiting = async ($: EngineInterface, f: WaitingFile) => {
   await $.process.run(['mkdir', '-p', await configDir($)])
   await $.fs.write(await waitingPath($), `${JSON.stringify(f, null, 2)}\n`)
   await update($, waiting, () => f.rows)
+  await update($, people, () => f.people ?? [])
 }
 
 // New sent drafts become rows; a file /slack-triage changed shows on the next pass.
@@ -211,12 +214,15 @@ const scanSent = async ($: EngineInterface) => {
   const fresh = (await $.fs.list(dir).catch(() => [])).filter(x => x.kind === 'file' && x.name.endsWith('.md') && !f.seen.includes(x.name))
   if (fresh.length === 0) {
     if (JSON.stringify(await read($, waiting)) !== JSON.stringify(f.rows)) await update($, waiting, () => f.rows)
+    if (JSON.stringify(await read($, people)) !== JSON.stringify(f.people ?? [])) await update($, people, () => f.people ?? [])
     return
   }
-  const rows = await Promise.all(fresh.map(async x => waitingRowFromDraft(x.name, await $.fs.read(`${dir}/${x.name}`).catch(() => ''), x.mtimeMs)))
+  const sent = await Promise.all(fresh.map(async x => ({ x, md: await $.fs.read(`${dir}/${x.name}`).catch(() => '') })))
+  const rows = sent.map(({ x, md }) => waitingRowFromDraft(x.name, md, x.mtimeMs))
   await writeWaiting($, {
     rows: [...f.rows, ...rows.filter((r): r is WaitingRow => r !== null)],
     seen: [...f.seen, ...fresh.map(x => x.name)].slice(-500),
+    people: mergePeople(f.people ?? [], sent.flatMap(({ x, md }) => peopleOf(x.name, md).map(name => ({ name, at: x.mtimeMs })))),
   })
 }
 
@@ -253,8 +259,8 @@ const startBoard = async ($: EngineInterface) => {
 const WORK_COMMANDS = [
   ['🚀 Ship it', '/shipit'],
   ['🔍 Review & promote', '/review-and-promote '],
-  ['💬 Handle a message', '/handle-slack '],
 ] as const
+const SOMEONE_ELSE = '__someone_else__'
 const SESSION_COMMANDS = [
   ['🎁 Wrap session', '/wrap-session'],
   ['🤝 Handoff', '/handoff'],
@@ -595,13 +601,15 @@ export const register: Register = (on, options) => {
     }).catch(() => ({ text: 'The board could not be opened from this session.' }))
 
     on('ui.render', { component: 'Pane', requestId: BOARD }, async ($, e) => {
-      const { Box, Text, Button, Link } = $.ui.resolve(e)
+      const { Box, Text, Button, Link, Select } = $.ui.resolve(e)
       // a board saved by an older version of the mod (before a reload) lacks the newer fields
       const saved = await read($, board)
       const snap = saved === null ? null : { ...saved, owners: saved.owners ?? [], configured: saved.configured ?? true, boardUrl: saved.boardUrl ?? null, boardName: saved.boardName ?? null }
       const rows = await read($, waiting)
       const shut = await read($, folded)
       const open = await read($, expanded)
+      const recent = await read($, people)
+      const unsent = await read($, drafts)
       const now = await $.clock.now()
       if (snap === null) return <Text color="text-muted">Reading Jira and GitHub…</Text>
 
@@ -770,6 +778,22 @@ export const register: Register = (on, options) => {
               {WORK_COMMANDS.map(([label, command], i) => (
                 <Button key={`cmd-${command.trim()}`} label={label} variant={i === 0 ? 'primary' : 'secondary'} onPress={() => fill(command)} />
               ))}
+              {/* the people you messaged lately (sent and unsent drafts), newest first; or type a name */}
+              <Select
+                key="handle-who"
+                label="💬 Handle a message from"
+                value=""
+                options={[
+                  { value: '', label: 'pick someone' },
+                  ...mergePeople(
+                    recent,
+                    unsent.flatMap(d => peopleOf(d.name, d.text).map(name => ({ name, at: d.mtimeMs }))),
+                    12,
+                  ).map(p => ({ value: p.name, label: p.name })),
+                  { value: SOMEONE_ELSE, label: 'Someone else…' },
+                ]}
+                onSelect={value => value !== '' && fill(value === SOMEONE_ELSE ? '/handle-slack ' : `/handle-slack ${value}`)}
+              />
             </Box>
             <Box gap={1} flexWrap="wrap">
               {SESSION_COMMANDS.map(([label, command], i) => (
