@@ -1,7 +1,7 @@
 import { expect, mock, test } from 'claude-code/testing'
 
 import type { BoardSnap } from '../types'
-import { ageOf, groupWaiting, parseIssues, parsePrs, projectFor, waitingRowFromDraft } from './board'
+import { ageOf, groupWaiting, ownersFromRemotes, parseIssues, parsePrs, placeOf, projectFor, waitingRowFromDraft } from './board'
 
 const issue = (key: string, status: string, assignee: string | null, extra: object = {}) => ({
   key,
@@ -39,6 +39,11 @@ test('a sent draft that tags someone or asks a question waits on a reply', async
   })
   expect(waitingRowFromDraft('jose-1204-1813.md', 'Is #1084 ready for prod?', 7)).toMatchObject({ who: 'Jose', where: '', whereUrl: '' })
   expect(waitingRowFromDraft('dana-1205-1000.md', 'Fixed and live on prod, thanks for the report.', 7)).toBeNull()
+  // no thread link: the row opens the first tagged person's profile
+  const dm = '---\npost_in: group DM with Nick and Conrad\ntag: [Nick Conn](https://x.slack.com/team/U1)\n---\n@Nick can you rotate?'
+  expect(waitingRowFromDraft('nick-1.md', dm, 1)).toMatchObject({ where: 'group DM with Nick and Conrad', whereUrl: 'https://x.slack.com/team/U1' })
+  expect(['#team-software thread on your rotation message', 'group DM with Nick and Conrad', 'DM to Dana', ''].map(placeOf)).toEqual(['#team-software', 'Group DM', 'DM', 'Slack'])
+  expect(ownersFromRemotes('origin\tgit@github.com:happy-health/hpy-api.git (fetch)\nup\thttps://github.com/acme/web.git (push)\nx\tgit@gitlab.com:o/r.git')).toEqual(['happy-health', 'acme'])
 })
 
 test('groups what waits on whom, oldest first, and leaves in-progress PRs out', async () => {
@@ -51,6 +56,8 @@ test('groups what waits on whom, oldest first, and leaves in-progress PRs out', 
     jiraError: null,
     githubError: null,
     boardUrl: null,
+    configured: true,
+    owners: [],
     at: 0,
   }
   const groups = groupWaiting(snap, [{ id: 'nick-1.md', who: 'Nick', what: 'rotate?', where: '#team', whereUrl: 'https://x', since: 1 }])
@@ -71,8 +78,9 @@ test('drops waiting rows older than 30 days, and picks the project by folder', a
   expect(groupWaiting(null, rows)[0]?.items).toHaveLength(2)
   const config = { jiraInstance: 'old', projects: { '/u/apps/happy': { jiraInstance: 'happy', githubOwners: ['happy-health'] }, '/u/apps/shopdevs': { githubOwners: ['MeyerCorporation'] } } }
   expect(projectFor(config, '/u/apps/happy/hpy-api')).toEqual({ jiraInstance: 'happy', githubOwners: ['happy-health'] })
-  expect(projectFor(config, '/u/apps/shopdevs/meyer-dashboard').jiraInstance).toBeUndefined()
-  expect(projectFor(config, '/u/apps/happyish').jiraInstance).toBe('old')
+  expect(projectFor(config, '/u/apps/shopdevs/meyer-dashboard')?.jiraInstance).toBeUndefined()
+  expect(projectFor(config, '/u/apps/happyish')?.jiraInstance).toBe('old')
+  expect(projectFor({ projects: config.projects }, '/u/elsewhere')).toBeNull()
 })
 
 const PANE = {
@@ -164,4 +172,48 @@ test('the board lists work in progress, what waits on whom and what is next, and
   for (let i = 0; i < 20; i++) await Promise.resolve()
   expect(JSON.parse(files.get('/Users/test/.config/claudio/waiting-on.json') ?? '{}').rows).toEqual([])
   await ui2.unmount()
+})
+
+test('a project with no settings still gets a board, from its git remotes, and offers setup', async ($, on) => {
+  mock.clock(on, { now: Date.parse('2026-12-05T20:00:00Z') })
+  const filled: string[] = []
+  const runs: string[][] = []
+  on('env.get', ($, e) => ({ value: e.name === 'HOME' ? '/Users/test' : undefined }))
+  on('fs.read', () => ({ value: '' }))
+  on('fs.write', () => ({ value: undefined }))
+  on('fs.list', () => ({ value: [] }))
+  on('session.cwd', () => ({ value: '/Users/test/client' }))
+  on('process.run', ($, e) => {
+    runs.push([...e.argv])
+    if (e.argv[0] === 'git') return ok('origin\tgit@github.com:client-org/site.git (fetch)\n')
+    if (e.argv[0] === 'gh') return ok('[]')
+    return ok('')
+  })
+  on('prompt.fill', ($, e) => {
+    filled.push(e.text)
+    return { isFilled: true }
+  })
+  on('ui.open', () => ({ value: { isPlaced: true as const } }))
+  on('ui.toast', () => ({ value: undefined }))
+  on('store.get', () => ({ value: undefined }))
+  on('store.set', () => ({ value: undefined }))
+  on('store.delete', () => ({ value: undefined }))
+  on('command.register', ($, e) => ({ value: { command: e.name } }))
+  on('session.start', () => ({ cwd: '/Users/test/client' }))
+  on('ui.render', ($, e) => {
+    const { Box } = $.ui.resolve(e)
+    return <Box key="engine" />
+  })
+
+  await $.session.start({ cwd: '/Users/test/client', surface: 'desktop', isInteractive: true })
+  const ghRun = () => runs.find(r => r[0] === 'gh')
+  for (let i = 0; i < 500 && ghRun() === undefined; i++) await Promise.resolve()
+  expect(ghRun()).toEqual(expect.arrayContaining(['--owner', 'client-org']))
+  for (let i = 0; i < 200; i++) await Promise.resolve()
+  const ui = await $.ui.mount({ plugin: 'claudio', surface: 'desktop', ...PANE })
+  expect(await ui.find({ key: 'setup' })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: 'No tracker yet: set this project up to see its tickets.' })).toBeDefined()
+  await ui.press({ key: 'setup' })
+  expect(filled).toEqual(['/board-setup'])
+  await ui.unmount()
 })

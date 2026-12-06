@@ -2,7 +2,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, SessionContextUsage, SessionRateLimit } from 'claude-code'
 
 import type { BoardPr, BoardSnap, Draft, Flash, UsageSnap, WaitingRow } from '../types'
-import { JIRA_FIELDS, JQL, REASON_LABEL, ageOf, groupWaiting, parseIssues, parsePrs, projectFor, waitingRowFromDraft } from './board'
+import { JIRA_FIELDS, JQL, REASON_LABEL, ageOf, groupWaiting, ownersFromRemotes, parseIssues, parsePrs, projectFor, waitingRowFromDraft } from './board'
 import type { BoardProject } from './board'
 import { clipboardScript, labelOf, mentionBlocks, splitDraft } from './slack-html'
 import { captionOf, lookOf, mascotOf, mascotPx, mascotSvg, moodOf, petColor, petFrame, signatureOf } from './pet'
@@ -137,21 +137,28 @@ const jiraSearch = async ($: EngineInterface, instance: string, jql: string) =>
   parseIssues(output(await runCli($, ['jira-curl', instance, 'GET', `/rest/api/3/search/jql?jql=${encodeURIComponent(jql)}&fields=${JIRA_FIELDS}&maxResults=50`]), 'jira-curl'))
 
 // Per-project settings in ~/.config/claudio/board.json, picked by the session's folder: which
-// jira-curl instance, and which GitHub owners' PRs.
-const boardProject = async ($: EngineInterface): Promise<BoardProject> => {
+// jira-curl instance, which GitHub owners' PRs, and the tracker board's link. A folder with no
+// entry still gets a board: PRs from the owners in its git remotes, and the Slack asks.
+const boardProject = async ($: EngineInterface): Promise<{ project: BoardProject; configured: boolean }> => {
+  const cwd = await $.session.cwd()
   const raw = await $.fs.read(`${await configDir($)}/board.json`).catch(() => null)
+  let project: BoardProject | null = null
   try {
-    return raw === null ? {} : projectFor(JSON.parse(raw) as Parameters<typeof projectFor>[0], await $.session.cwd())
+    project = raw === null ? null : projectFor(JSON.parse(raw) as Parameters<typeof projectFor>[0], cwd)
   } catch {
-    return {}
+    project = null
   }
+  if (project !== null) return { project, configured: true }
+  const remotes = await runCli($, ['git', '-C', cwd, 'remote', '-v']).catch(() => null)
+  return { project: { githubOwners: remotes?.exitCode === 0 ? ownersFromRemotes(remotes.stdout) : [] }, configured: false }
 }
 
 const refreshBoard = async ($: EngineInterface) => {
-  const { jiraInstance, githubOwners = [], boardUrl } = await boardProject($)
+  const { project, configured } = await boardProject($)
+  const { jiraInstance, githubOwners = [], boardUrl } = project
   const jira =
     jiraInstance === undefined
-      ? Promise.reject(new Error('No Jira for this project: set "jiraInstance" for its folder in ~/.config/claudio/board.json'))
+      ? Promise.reject(new Error(configured ? 'No tracker set for this project.' : 'No tracker yet: set this project up to see its tickets.'))
       : Promise.all([JQL.inProgress, JQL.toDo, JQL.blocked, JQL.handedOff].map(q => jiraSearch($, jiraInstance, q)))
   const owners = githubOwners.flatMap(o => ['--owner', o])
   const github = runCli($, ['gh', 'search', 'prs', '--author=@me', '--state=open', ...owners, '--limit', '50', '--json', 'number,title,url,isDraft,updatedAt,repository']).then(r =>
@@ -168,6 +175,8 @@ const refreshBoard = async ($: EngineInterface) => {
     jiraError: j.status === 'rejected' ? messageOf(j.reason) : null,
     githubError: g.status === 'rejected' ? messageOf(g.reason) : null,
     boardUrl: boardUrl ?? null,
+    configured,
+    owners: githubOwners,
     at: await $.clock.now(),
   }
   await update($, board, () => snap)
@@ -631,6 +640,17 @@ export const register: Register = (on, options) => {
               {inProgressCount} in progress, {waitingCount} waiting, {snap.toDo.length} to do
               {age(snap.at) === '' ? '' : `. Refreshed ${age(snap.at)} ago`}
             </Text>
+            {!snap.configured && (
+              <Box flexDirection="column" gap={1} borderStyle="round" borderColor="border-accent" paddingX={1}>
+                <Text>
+                  This project isn't set up yet. For now the board shows your PRs
+                  {snap.owners.length > 0 ? ` from ${snap.owners.join(', ')}` : ' from every repo'} and your Slack asks.
+                </Text>
+                <Box>
+                  <Button key="setup" label="⚙️ Set up this project" variant="primary" onPress={() => void $.prompt.fill({ text: '/board-setup', mode: 'replace' })} />
+                </Box>
+              </Box>
+            )}
             <Box gap={1} flexWrap="wrap">
               {BOARD_COMMANDS.map(([label, command], i) => (
                 <Button key={`cmd-${command}`} label={label} variant={i === 0 ? 'primary' : 'secondary'} onPress={() => void $.prompt.fill({ text: command, mode: 'replace' })} />

@@ -62,6 +62,8 @@ export const waitingRowFromDraft = (name: string, md: string, sentAt: number): W
   const tagged = [...(header.tag ?? '').matchAll(LINK)].map(m => m[1] ?? '').filter(Boolean)
   if (tagged.length === 0 && !body.includes('?')) return null
   const where = /\[([^\]]+)\]\(([^)\s]+)\)/.exec(header.post_in ?? '')
+  // no thread link: the first tagged person's profile, where Message is one click
+  const firstTag = /\]\(([^)\s]+)\)/.exec(header.tag ?? '')?.[1] ?? ''
   const first = body.split('\n').map(l => l.trim()).find(l => l !== '') ?? ''
   const what = first.replace(LINK, '$1')
   return {
@@ -69,10 +71,17 @@ export const waitingRowFromDraft = (name: string, md: string, sentAt: number): W
     who: tagged.length > 0 ? tagged.join(', ') : capital(labelOf(name).who),
     what: what.length > 100 ? `${what.slice(0, 99)}…` : what,
     where: where?.[1] ?? header.post_in ?? '',
-    whereUrl: where?.[2] ?? '',
+    whereUrl: where?.[2] ?? firstTag,
     since: sentAt,
   }
 }
+
+// Where a Slack ask went, short enough to leave the message the room: "#team-software", "DM", "Group DM".
+export const placeOf = (where: string) =>
+  /#[\w.-]+/.exec(where)?.[0] ?? (/group dm/i.test(where) ? 'Group DM' : /\bdm\b/i.test(where) ? 'DM' : 'Slack')
+
+// GitHub owners named in `git remote -v` output, for a project with no board settings yet.
+export const ownersFromRemotes = (remotes: string) => [...new Set([...remotes.matchAll(/github\.com[:/]([^/\s]+)\//g)].map(m => m[1] ?? ''))].filter(Boolean)
 
 // Older than this, a waiting row is history, not something to nudge.
 export const STALE_MS = 30 * 86_400_000
@@ -80,11 +89,12 @@ export const STALE_MS = 30 * 86_400_000
 // The project's board settings: the longest folder in `projects` that holds `cwd`, else the
 // file's top level (one project, as the first version wrote it).
 export type BoardProject = { jiraInstance?: string; githubOwners?: string[]; boardUrl?: string }
-export const projectFor = (config: { projects?: Record<string, BoardProject> } & BoardProject, cwd: string): BoardProject => {
+export const projectFor = (config: { projects?: Record<string, BoardProject> } & BoardProject, cwd: string): BoardProject | null => {
   const folder = Object.keys(config.projects ?? {})
     .filter(f => cwd === f || cwd.startsWith(f.endsWith('/') ? f : `${f}/`))
     .sort((a, b) => b.length - a.length)[0]
-  return folder === undefined ? config : (config.projects?.[folder] ?? {})
+  if (folder !== undefined) return config.projects?.[folder] ?? {}
+  return config.jiraInstance !== undefined || config.githubOwners !== undefined ? config : null
 }
 
 // What the person still has to do: answer on Slack, finish a ticket, review or merge a PR, or unblock one.
@@ -106,7 +116,7 @@ export const groupWaiting = (snap: BoardSnap | null, rows: readonly WaitingRow[]
     if (now > 0 && item.since > 0 && now - item.since > STALE_MS) return
     groups.set(person, [...(groups.get(person) ?? []), item])
   }
-  for (const r of rows) add(r.who, { label: r.where || 'Slack', detail: r.what, url: r.whereUrl, since: r.since, reason: 'reply', rowId: r.id })
+  for (const r of rows) add(r.who, { label: placeOf(r.where), detail: r.what, url: r.whereUrl, since: r.since, reason: 'reply', rowId: r.id })
   for (const i of snap?.handedOff ?? [])
     add(i.assignee ?? 'Unassigned', { label: i.key, detail: `${i.summary} (${i.status})`, url: i.url, since: i.updated, reason: 'finish' })
   for (const i of snap?.blocked ?? [])

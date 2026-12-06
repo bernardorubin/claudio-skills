@@ -420,7 +420,7 @@ A pane beside the chat with where your work stands, read live from Jira and GitH
 
 Slack asks come from your drafts: once you press Sent (in the `/slack-drafts` pane or on the phone page) on a draft that tags someone or asks a question, the board adds a row from its `tag` and `post_in` lines. `/slack-triage` removes the rows that got a reply, and each row has a Done button. They live in `~/.config/claudio/waiting-on.json`.
 
-Each project gets its own board, picked by the session's folder in `~/.config/claudio/board.json`:
+Each project gets its own board, picked by the session's folder. Before a project is set up, the board still shows your PRs (from the owners in the folder's git remotes) and your Slack asks, with a **Set up this project** button that runs `/board-setup`: it asks whose PRs to show, which `jira-curl` instance (or none) and which board link, and writes the project's entry in `~/.config/claudio/board.json`, which you can also edit by hand:
 
 ```json
 {
