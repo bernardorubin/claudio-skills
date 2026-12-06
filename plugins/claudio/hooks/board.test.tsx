@@ -208,21 +208,32 @@ test('the board lists work in progress, what waits on whom and what is next, and
   await ui0.press({ key: 'tab-waiting' })
   await ui0.unmount()
   const blocked = await $.ui.mount({ plugin: 'claudio', surface: 'desktop', ...PANE })
-  for (const text of ['Nick Conn', 'Jose', 'Reviewers', '1 Slack reply', '1 ticket to finish', 'api#41', '@Nick can you rotate the backend keys?']) {
+  for (const text of ['Nick Conn', 'Reviewers', '1 Slack reply', '@Nick can you rotate the backend keys?']) {
     if ((await blocked.find({ type: 'Text', text })) === undefined) missing.push(text)
   }
   expect(missing).toEqual([])
   expect(await blocked.find({ type: 'Text', text: '@Nick' })).toBeDefined() // mentions drawn apart, in purple
   expect(await blocked.find({ type: 'Text', text: 'HPY-7100 summary' })).toBeUndefined()
-  await blocked.press({ key: 'tab-progress' })
+  // a row's key is the link to its PR, ticket or thread
+  expect((await blocked.findAll({ type: 'Link' })).map(l => String(l.props.label))).toContain('api#41')
+  // a ticket you handed off waits under Handed off, not Blocked
+  expect(await blocked.find({ type: 'Text', text: 'Jose' })).toBeUndefined()
+  await blocked.press({ key: 'tab-handed' })
   await blocked.unmount()
+  const handed = await $.ui.mount({ plugin: 'claudio', surface: 'desktop', ...PANE })
+  for (const text of ['Jose', '1 ticket to finish', '● To Do']) {
+    if ((await handed.find({ type: 'Text', text })) === undefined) missing.push(text)
+  }
+  expect(missing).toEqual([])
+  await handed.press({ key: 'tab-progress' })
+  await handed.unmount()
   const progress = await $.ui.mount({ plugin: 'claudio', surface: 'desktop', ...PANE })
   await progress.press({ key: 'toggle-issue-HPY-7100' })
   await progress.unmount()
   const opened = await $.ui.mount({ plugin: 'claudio', surface: 'desktop', ...PANE })
   const links = (await opened.findAll({ type: 'Link' })).map(l => String(l.props.label))
   expect(links).toContain('web#668')
-  expect(await opened.find({ key: 'open-issue-HPY-7100' })).toBeDefined() // the open button sits on the status line
+  expect(links).toContain('HPY-7100') // the key opens the ticket
   // an open ticket carries its key into Ship it; the top row has Ship it for the current work
   await opened.press({ key: 'act-issue-HPY-7100-/shipit HPY-7100' })
   expect(filled).toEqual(['/shipit HPY-7100'])

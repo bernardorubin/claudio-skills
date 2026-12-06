@@ -637,20 +637,26 @@ export const register: Register = (on, options) => {
             t
           ),
         )
-      // Each row is one button: closed it's one truncated line (the key never wraps), open it shows
-      // the whole text, the details and the links.
-      const row = (r: { id: string; label: string; tag?: string; title: string; right: string; details: JSX.Element[] }) => {
+      // a status in its color: blocked red, review purple, QA pink, in progress blue, the rest muted
+      const statusColor = (status: string) =>
+        /blocked/i.test(status) ? 'text-danger' : /qa/i.test(status) ? 'text-pro' : /review/i.test(status) ? 'merged' : /done/i.test(status) ? 'text-success' : /progress/i.test(status) ? 'text-accent' : 'text-muted'
+      // Each row is one line: a caret, the key (a link to the ticket, PR or thread), the title, then its
+      // status and age. Closed it's truncated (the key never wraps); the caret or the title opens it to
+      // the whole text and its buttons.
+      const row = (r: { id: string; label: string; href?: string; tag?: string; title: string; status?: string; right: string; details: JSX.Element[] }) => {
         const isOpen = open.includes(r.id)
+        const toggle = () => void toggleOpen($, r.id)
         return (
           <Box key={`row-${r.id}`} flexDirection="column">
-            {/* a Button holds only strings and Text, so the row's layout sits around it */}
             <Box gap={1} alignItems="flex-start">
-              <Box flexGrow={1} flexShrink={1} minWidth={0}>
-                <Button key={`toggle-${r.id}`} plain onPress={() => void toggleOpen($, r.id)}>
+              <Box flexGrow={1} flexShrink={1} minWidth={0} alignItems="flex-start">
+                <Button key={`caret-${r.id}`} label={isOpen ? '▾' : '▸'} plain dimColor onPress={toggle} />
+                <Box flexShrink={0}>
+                  {r.href !== undefined && r.href !== '' ? <Link href={r.href} label={r.label} /> : <Text color="text-accent">{r.label}</Text>}
+                </Box>
+                <Box flexGrow={1} flexShrink={1} minWidth={0}>
+                <Button key={`toggle-${r.id}`} plain onPress={toggle}>
                   {[
-                    <Text key="caret" color="text-muted">
-                      {isOpen ? '▾ ' : '▸ '}
-                    </Text>,
                     ...(r.tag === undefined
                       ? []
                       : [
@@ -658,22 +664,25 @@ export const register: Register = (on, options) => {
                             {`${r.tag} `}
                           </Text>,
                         ]),
-                    <Text key="label" color="text-accent">
-                      {`${r.label} `}
-                    </Text>,
                     <Text key="title" wrap={isOpen ? 'wrap' : 'truncate-end'} weight={isOpen ? 'medium' : 'regular'}>
                       {mentioned(r.title)}
                     </Text>,
                   ]}
                 </Button>
+                </Box>
               </Box>
-              {r.right !== '' && (
-                <Box flexShrink={0}>
+              <Box flexShrink={0} gap={1}>
+                {r.status !== undefined && (
+                  <Text size="caption" weight="medium" color={statusColor(r.status)}>
+                    {`● ${r.status}`}
+                  </Text>
+                )}
+                {r.right !== '' && (
                   <Text size="caption" tabular color="text-muted">
                     {r.right}
                   </Text>
-                </Box>
-              )}
+                )}
+              </Box>
             </Box>
             {isOpen && (
               <Box flexDirection="column" gap={0} paddingLeft={1} paddingBottom={1}>
@@ -685,13 +694,11 @@ export const register: Register = (on, options) => {
       }
       const more = (text: string) => text.split('\n').slice(1).filter(l => l.trim() !== '')
       const fill = (text: string) => void $.prompt.fill({ text, mode: 'replace' })
-      const openUrl = (url: string) => void $.process.run(['open', url])
-      // an open row's one line: its facts, a button that opens it, and its own skill buttons (which
-      // carry the row's ticket or PR into the command)
-      const bar = (id: string, b: { meta?: string; open?: [string, string]; commands?: [string, string][]; extra?: JSX.Element[] }) => (
+      // an open row's one line: its facts and its own skill buttons (which carry the row's ticket or
+      // PR into the command)
+      const bar = (id: string, b: { meta?: string; commands?: [string, string][]; extra?: JSX.Element[] }) => (
         <Box key="bar" gap={1} flexWrap="wrap" alignItems="center">
           {b.meta !== undefined && b.meta !== '' && <Text color="text-muted">{b.meta}</Text>}
-          {b.open !== undefined && <Button key={`open-${id}`} label={`↗ ${b.open[0]}`} onPress={() => openUrl(b.open?.[1] ?? '')} />}
           {(b.commands ?? []).map(([label, command]) => (
             <Button key={`act-${id}-${command}`} label={label} onPress={() => fill(command)} />
           ))}
@@ -702,12 +709,13 @@ export const register: Register = (on, options) => {
         row({
           id: `pr-${p.url}`,
           label: `${p.repo.split('/').pop()}#${p.number}`,
+          href: p.url,
           title: p.title,
-          right: p.isDraft ? 'draft' : age(p.updated),
+          status: p.isDraft ? 'Draft' : 'Ready for review',
+          right: age(p.updated),
           details: [
             bar(`pr-${p.url}`, {
-              meta: `${p.repo}, ${p.isDraft ? 'draft' : 'ready for review'}, updated ${age(p.updated) || 'just now'} ago`,
-              open: ['GitHub', p.url],
+              meta: `${p.repo}, updated ${age(p.updated) || 'just now'} ago`,
               commands: [['🔁 Review cycle', `/review-cycle ${p.url}`]],
             }),
           ],
@@ -716,12 +724,13 @@ export const register: Register = (on, options) => {
         row({
           id: `issue-${i.key}`,
           label: i.key,
+          href: i.url,
           title: i.summary,
-          right: i.status,
+          status: i.status,
+          right: age(i.updated),
           details: [
             bar(`issue-${i.key}`, {
-              meta: `${i.status}${i.assignee === null ? '' : `, ${i.assignee}`}, updated ${age(i.updated) || 'just now'} ago`,
-              open: ['Jira', i.url],
+              meta: `${i.assignee ?? 'Unassigned'}, updated ${age(i.updated) || 'just now'} ago`,
               commands: [['🚀 Ship it', `/shipit ${i.key}`], ...(/ready for qa/i.test(i.status) ? [['🧪 QA', `/qa ${i.key}`] as [string, string]] : [])],
             }),
             ...prs.map(p => (
@@ -740,9 +749,8 @@ export const register: Register = (on, options) => {
                 {mentioned(item.full)}
               </Text>,
               bar(`wait-${item.rowId}`, {
-                ...(item.url === '' ? {} : { open: ['Slack', item.url] as [string, string] }),
                 extra: [
-                  <Button key={`replied-${item.rowId}`} label="💬 They replied" variant="primary" onPress={() => fill(repliedPrompt(person, item))} />,
+                  <Button key={`replied-${item.rowId}`} label="💬 They replied" onPress={() => fill(repliedPrompt(person, item))} />,
                   <Button key={`dismiss-${item.rowId}`} label="✕ Dismiss" plain dimColor onPress={() => void markAnswered($, item.rowId ?? '')} />,
                 ],
               }),
@@ -750,7 +758,6 @@ export const register: Register = (on, options) => {
           : [
               bar(`wait-${item.url}`, {
                 meta: more(item.full).join(', '),
-                ...(item.url === '' ? {} : { open: [item.reason === 'review' ? 'GitHub' : 'Jira', item.url] as [string, string] }),
                 commands:
                   item.reason === 'review'
                     ? [['🔁 Review cycle', `/review-cycle ${item.url}`]]
@@ -776,8 +783,13 @@ export const register: Register = (on, options) => {
 
       const working = new Set(snap.inProgress.map(i => i.key))
       const loosePrs = snap.prs.filter(p => p.isDraft && (p.ticket === null || !working.has(p.ticket)))
+      // what blocks you (a reply, a review, a blocking ticket) apart from what you handed off
       const groups = groupWaiting(snap, rows, now)
-      const waitingCount = groups.reduce((n, g) => n + g.items.length, 0)
+      const only = (keep: (reason: WaitingItem['reason']) => boolean) => groups.map(g => ({ ...g, items: g.items.filter(i => keep(i.reason)) })).filter(g => g.items.length > 0)
+      const blockedGroups = only(reason => reason !== 'finish')
+      const handedGroups = only(reason => reason === 'finish')
+      const total = (gs: typeof groups) => gs.reduce((n, g) => n + g.items.length, 0)
+      const waitingCount = total(blockedGroups)
       const inProgressCount = snap.inProgress.length + loosePrs.length
       const toDo = snap.toDo.slice(0, 15)
 
@@ -796,13 +808,58 @@ export const register: Register = (on, options) => {
       )
       // one list at a time, picked from tabs that carry the counts
       const tabs = [
-        ['progress', '🔨 In progress', inProgressCount],
-        ['waiting', '🚧 Blocked', waitingCount],
-        ['todo', '📋 To do', snap.toDo.length],
+        ['progress', '🔨 In progress', inProgressCount, 'Your tickets in progress, with their PRs.'],
+        ['waiting', '🚧 Blocked', waitingCount, 'Slack asks waiting on a reply, PRs waiting on a review, and tickets another ticket blocks.'],
+        ['handed', '🤝 Handed off', total(handedGroups), 'Tickets you reported that someone else is working on.'],
+        ['todo', '📋 To do', snap.toDo.length, "Your next tickets, in Jira's order."],
       ] as const
-      const current = tabs.some(([id]) => id === openTab) ? openTab : 'progress'
-      const section = (id: string, body: () => JSX.Element) => (id === current ? <Box key={`section-${id}`} flexDirection="column">{body()}</Box> : null)
+      const current = tabs.find(([id]) => id === openTab) ?? tabs[0]
+      const section = (id: string, body: () => JSX.Element) => (id === current[0] ? <Box key={`section-${id}`} flexDirection="column">{body()}</Box> : null)
       const ago = age(snap.at)
+      // people, each with one line saying what they hold, folding to their rows (five, then Show all)
+      const peopleList = (prefix: string, gs: typeof groups, empty: string) => (
+        <Box flexDirection="column" gap={0}>
+          {snap.githubError !== null && note(snap.githubError)}
+          {gs.map(g => {
+            const id = `${prefix}:${g.person}`
+            const mixed = new Set(g.items.map(i => i.reason)).size > 1
+            const all = open.includes(`more:${id}`)
+            const shown = all ? g.items : g.items.slice(0, 5)
+            return (
+              <Box key={`${prefix}-${g.person}`} flexDirection="column">
+                {heading(id, [
+                  <Text key="who" weight="semibold" color="text-warning">
+                    {`${g.person} `}
+                  </Text>,
+                  <Text key="sum" size="caption" color="text-muted">
+                    {reasonSummary(g.items)}
+                  </Text>,
+                ])}
+                {!shut.includes(id) && (
+                  <Box flexDirection="column" paddingLeft={1} paddingBottom={1}>
+                    {shown.map(item =>
+                      row({
+                        id: `wait-${item.rowId ?? item.url ?? item.label}`,
+                        ...(mixed ? { tag: REASON_LABEL[item.reason] } : {}),
+                        label: item.label,
+                        href: item.url,
+                        title: item.detail,
+                        ...(item.status === undefined ? {} : { status: item.status }),
+                        right: age(item.since),
+                        details: waitingDetails(g.person, item),
+                      }),
+                    )}
+                    {g.items.length > shown.length && (
+                      <Button key={`more-${id}`} label={`Show all ${g.items.length}`} plain dimColor onPress={() => void toggleOpen($, `more:${id}`)} />
+                    )}
+                  </Box>
+                )}
+              </Box>
+            )
+          })}
+          {gs.length === 0 && note(empty)}
+        </Box>
+      )
 
       return (
         <Box flexDirection="column" gap={2}>
@@ -851,11 +908,14 @@ export const register: Register = (on, options) => {
           </Box>
 
           <Box flexDirection="column" gap={1}>
+          <Text size="heading" weight="semibold">
+            Your work
+          </Text>
           <Box gap={1} flexWrap="wrap" alignItems="center">
             {tabs.map(([id, title, count]) => (
-              <Button key={`tab-${id}`} {...(id === current ? {} : { plain: true as const })} onPress={() => void pickTab($, id)}>
+              <Button key={`tab-${id}`} {...(id === current[0] ? {} : { plain: true as const })} onPress={() => void pickTab($, id)}>
                 {[
-                  <Text key="title" weight={id === current ? 'semibold' : 'regular'}>
+                  <Text key="title" weight={id === current[0] ? 'semibold' : 'regular'}>
                     {`${title} `}
                   </Text>,
                   <Text key="count" tabular color="text-muted">
@@ -865,6 +925,9 @@ export const register: Register = (on, options) => {
               </Button>
             ))}
           </Box>
+          <Text size="caption" color="text-muted">
+            {current[3]}
+          </Text>
           {section('progress', () => (
             <Box flexDirection="column" gap={0}>
               {snap.jiraError !== null && note(snap.jiraError)}
@@ -879,47 +942,8 @@ export const register: Register = (on, options) => {
             </Box>
           ))}
 
-          {section('waiting', () => (
-            <Box flexDirection="column" gap={0}>
-              {snap.githubError !== null && note(snap.githubError)}
-              {groups.map(g => {
-                const id = `who:${g.person}`
-                const mixed = new Set(g.items.map(i => i.reason)).size > 1
-                const all = open.includes(`more:${g.person}`)
-                const shown = all ? g.items : g.items.slice(0, 5)
-                return (
-                  <Box key={`who-${g.person}`} flexDirection="column">
-                    {heading(id, [
-                      <Text key="who" weight="semibold" color="text-warning">
-                        {`${g.person} `}
-                      </Text>,
-                      <Text key="sum" size="caption" color="text-muted">
-                        {reasonSummary(g.items)}
-                      </Text>,
-                    ])}
-                    {!shut.includes(id) && (
-                      <Box flexDirection="column" paddingLeft={1} paddingBottom={1}>
-                        {shown.map(item =>
-                          row({
-                            id: `wait-${item.rowId ?? item.url ?? item.label}`,
-                            ...(mixed ? { tag: REASON_LABEL[item.reason] } : {}),
-                            label: item.label,
-                            title: item.detail,
-                            right: age(item.since),
-                            details: waitingDetails(g.person, item),
-                          }),
-                        )}
-                        {g.items.length > shown.length && (
-                          <Button key={`more-${g.person}`} label={`Show all ${g.items.length}`} plain dimColor onPress={() => void toggleOpen($, `more:${g.person}`)} />
-                        )}
-                      </Box>
-                    )}
-                  </Box>
-                )
-              })}
-              {waitingCount === 0 && note('Nothing blocked on anyone.')}
-            </Box>
-          ))}
+          {section('waiting', () => peopleList('who', blockedGroups, 'Nothing blocked on anyone.'))}
+          {section('handed', () => peopleList('handed', handedGroups, 'Nothing handed off.'))}
 
           {section('todo', () => (
             <Box flexDirection="column" gap={0}>

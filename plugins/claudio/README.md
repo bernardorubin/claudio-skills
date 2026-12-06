@@ -419,13 +419,14 @@ Desktop draws an animated SVG (still under reduced motion); the terminal draws i
 A pane beside the chat with where your work stands, read live from Jira and GitHub (nothing to keep in sync):
 
 - **Buttons** put a command in the prompt box of the session the pane is in (press Enter to run it; a mod can fill the box but not submit it), in two rows: Ship it, Wrap session, Handoff, Standup, Session status and Weekly summary, then three dropdowns: **🔍 Review & promote** and **💬 Handle a message**, which list the people you work with lately, newest first, with Someone else… to type a name, and **🧭 Triage** (Everything, Slack, Inbox, Figma, Vercel). The pickers list the people your drafts went to in the project's `slackWorkspace` (all of them when it's unset), whoever holds a ticket you handed off, whoever you wait on in Slack, and the project's `people`. Open rows carry their own on their status line: **🚀 Ship it** (`/shipit HPY-1234`) and **🧪 QA** on a Ready for QA ticket, **🔁 Review cycle** on your PRs, and **💬 They replied** on a Slack ask (it runs `/handle-slack`).
-- **Three tabs**, In progress, Blocked and To do, each with its count; the board shows one list at a time and opens on the tab you left it on.
+- **Your work**, in four tabs with their counts: In progress, Blocked, Handed off and To do. The board shows one list at a time, says under the tabs what it holds, and opens on the tab you left it on. In every row the key (`HPY-1234`, `web#668`, a Slack thread) is the link that opens it, and the status shows in its color (blocked red, in review purple, Ready for QA pink, in progress blue) beside the age.
 - **In progress**: your Jira tickets in progress (not Blocked), each with its open PRs, plus draft PRs with no such ticket.
-- **Blocked**, grouped by the person you're waiting on. Each person gets one line saying what they hold ("11 tickets to finish"), folds on its own (folds carry into the next session) and shows five rows before **Show all**. A row is tagged with what it waits for only when the person holds mixed kinds: 💬 a Slack reply to an ask you sent, 🛠️ someone finishing a ticket you reported, 👀 a review or merge of your ready PR, or ⛔ the ticket blocking yours. Each row shows its age, and @names in Slack asks show in purple, as in the drafts pane.
+- **Blocked**: what you're waiting on, by person: 💬 a Slack reply to an ask you sent, 👀 a review or merge of your ready PR, or ⛔ the ticket blocking yours. Each person gets one line saying what they hold ("1 Slack reply"), folds on its own (folds carry into the next session) and shows five rows before **Show all**. A row is tagged with its kind only when the person holds mixed kinds, and @names in Slack asks show in purple, as in the drafts pane.
+- **Handed off**: the tickets you reported that someone else is working on, by person ("4 tickets to finish"), with their status.
 - **The header** says when the board last refreshed. **Open <board name>** opens the project's tracker board; **Refresh** refetches Jira and GitHub and rescans sent drafts now.
 - **To do**: your To Do tickets in Jira's rank order (up to 15).
 
-Every row opens on a click to its whole text, details and links (Open in Jira, on GitHub, in Slack).
+Every row opens on a click (its caret or title) to its whole text, details and buttons; its key opens it in Jira, on GitHub or in Slack.
 
 Slack asks come from your drafts: once you press Sent (in the `/slack-drafts` pane or on the phone page) on a draft that tags someone or asks a question, the board adds a row from its `tag` and `post_in` lines, linked to the thread (or the person's profile). Open an ask and press **💬 They replied** to put `/handle-slack` for that thread in your prompt: it reads the reply, does what it needs (a reply, a ticket, the change) and clears the ask; **✕ Dismiss** clears it without that. `/slack-triage` also clears the asks that got a reply. They live in `~/.config/claudio/waiting-on.json`.
 
@@ -440,7 +441,7 @@ Each project gets its own board, picked by the session's folder. Before a projec
 }
 ```
 
-`jiraInstance` is your `jira-curl` instance (leave it out for a project without Jira), `githubOwners` limits the PRs to those owners (all of yours when left out), `boardUrl` and `boardName` are the board the pane's Open button opens and names, `slackWorkspace` is the Slack host's first part (`grid-happyring`), and `people` are names the pickers always list. Rows older than 30 days drop off Blocked. A source that fails shows its error and the rest still draws. It refreshes every five minutes and on the Refresh button. On by default; turn off the **Board** option in `/config` to remove it.
+`jiraInstance` is your `jira-curl` instance (leave it out for a project without Jira), `githubOwners` limits the PRs to those owners (all of yours when left out), `boardUrl` and `boardName` are the board the pane's Open button opens and names, `slackWorkspace` is the Slack host's first part (`grid-happyring`), and `people` are names the pickers always list. Rows older than 30 days drop off Blocked and Handed off. A source that fails shows its error and the rest still draws. It refreshes every five minutes and on the Refresh button. On by default; turn off the **Board** option in `/config` to remove it.
 
 ### `/slack-drafts`
 

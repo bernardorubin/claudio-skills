@@ -176,7 +176,7 @@ export const reasonSummary = (items: readonly { reason: WaitingReason }[]) =>
     .map(([r, n]) => `${n} ${REASON_NOUN[r][n === 1 ? 0 : 1]}`)
     .join(', ')
 
-export type WaitingItem = { label: string; detail: string; full: string; url: string; since: number; reason: WaitingReason; rowId?: string }
+export type WaitingItem = { label: string; detail: string; full: string; url: string; since: number; reason: WaitingReason; rowId?: string; status?: string }
 export type WaitingGroup = { person: string; items: WaitingItem[] }
 
 // Everything that waits on someone else, by person, the group with the oldest item first.
@@ -189,7 +189,7 @@ export const groupWaiting = (snap: BoardSnap | null, rows: readonly WaitingRow[]
   }
   for (const r of rows) add(r.who, { label: placeOf(r.where), detail: r.what, full: r.text ?? r.what, url: r.whereUrl, since: r.since, reason: 'reply', rowId: r.id })
   for (const i of snap?.handedOff ?? [])
-    add(i.assignee ?? 'Unassigned', { label: i.key, detail: `${i.summary} (${i.status})`, full: `${i.summary}\nStatus: ${i.status}`, url: i.url, since: i.updated, reason: 'finish' })
+    add(i.assignee ?? 'Unassigned', { label: i.key, detail: i.summary, full: i.summary, url: i.url, since: i.updated, reason: 'finish', status: i.status })
   for (const i of snap?.blocked ?? [])
     add(i.blockedBy.length > 0 ? i.blockedBy.join(', ') : 'Unknown blocker', { label: i.key, detail: i.summary, full: `${i.summary}\nBlocked by ${i.blockedBy.join(', ') || 'a ticket not linked'}`, url: i.url, since: i.updated, reason: 'blocked' })
   // a ready PR whose ticket isn't in progress waits on a review or a merge
