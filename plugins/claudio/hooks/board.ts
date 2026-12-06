@@ -79,7 +79,7 @@ export const STALE_MS = 30 * 86_400_000
 
 // The project's board settings: the longest folder in `projects` that holds `cwd`, else the
 // file's top level (one project, as the first version wrote it).
-export type BoardProject = { jiraInstance?: string; githubOwners?: string[] }
+export type BoardProject = { jiraInstance?: string; githubOwners?: string[]; boardUrl?: string }
 export const projectFor = (config: { projects?: Record<string, BoardProject> } & BoardProject, cwd: string): BoardProject => {
   const folder = Object.keys(config.projects ?? {})
     .filter(f => cwd === f || cwd.startsWith(f.endsWith('/') ? f : `${f}/`))
@@ -87,7 +87,15 @@ export const projectFor = (config: { projects?: Record<string, BoardProject> } &
   return folder === undefined ? config : (config.projects?.[folder] ?? {})
 }
 
-export type WaitingItem = { label: string; detail: string; url: string; since: number; rowId?: string }
+// What the person still has to do: answer on Slack, finish a ticket, review or merge a PR, or unblock one.
+export type WaitingReason = 'reply' | 'finish' | 'review' | 'blocked'
+export const REASON_LABEL: Record<WaitingReason, string> = {
+  reply: '💬 Slack reply',
+  finish: '🛠️ to finish',
+  review: '👀 review or merge',
+  blocked: '⛔ blocking',
+}
+export type WaitingItem = { label: string; detail: string; url: string; since: number; reason: WaitingReason; rowId?: string }
 export type WaitingGroup = { person: string; items: WaitingItem[] }
 
 // Everything that waits on someone else, by person, the group with the oldest item first.
@@ -98,15 +106,16 @@ export const groupWaiting = (snap: BoardSnap | null, rows: readonly WaitingRow[]
     if (now > 0 && item.since > 0 && now - item.since > STALE_MS) return
     groups.set(person, [...(groups.get(person) ?? []), item])
   }
-  for (const r of rows) add(r.who, { label: r.where || 'Slack', detail: r.what, url: r.whereUrl, since: r.since, rowId: r.id })
-  for (const i of snap?.handedOff ?? []) add(i.assignee ?? 'Unassigned', { label: i.key, detail: `${i.summary} · ${i.status}`, url: i.url, since: i.updated })
+  for (const r of rows) add(r.who, { label: r.where || 'Slack', detail: r.what, url: r.whereUrl, since: r.since, reason: 'reply', rowId: r.id })
+  for (const i of snap?.handedOff ?? [])
+    add(i.assignee ?? 'Unassigned', { label: i.key, detail: `${i.summary} (${i.status})`, url: i.url, since: i.updated, reason: 'finish' })
   for (const i of snap?.blocked ?? [])
-    add(i.blockedBy.length > 0 ? `Blocked by ${i.blockedBy.join(', ')}` : 'Blocked', { label: i.key, detail: i.summary, url: i.url, since: i.updated })
+    add(i.blockedBy.length > 0 ? i.blockedBy.join(', ') : 'Unknown blocker', { label: i.key, detail: i.summary, url: i.url, since: i.updated, reason: 'blocked' })
   // a ready PR whose ticket isn't in progress waits on a review or a merge
   const working = new Set((snap?.inProgress ?? []).map(i => i.key))
   for (const p of snap?.prs ?? [])
     if (!p.isDraft && (p.ticket === null || !working.has(p.ticket)))
-      add('Review or merge', { label: `${p.repo.split('/').pop()}#${p.number}`, detail: p.title, url: p.url, since: p.updated })
+      add('Reviewers', { label: `${p.repo.split('/').pop()}#${p.number}`, detail: p.title, url: p.url, since: p.updated, reason: 'review' })
   const oldest = (items: WaitingItem[]) => Math.min(...items.map(i => i.since || Infinity))
   return [...groups].map(([person, items]) => ({ person, items: [...items].sort((a, b) => a.since - b.since) })).sort((a, b) => oldest(a.items) - oldest(b.items))
 }

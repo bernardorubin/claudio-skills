@@ -2,7 +2,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, SessionContextUsage, SessionRateLimit } from 'claude-code'
 
 import type { BoardPr, BoardSnap, Draft, Flash, UsageSnap, WaitingRow } from '../types'
-import { JIRA_FIELDS, JQL, ageOf, groupWaiting, parseIssues, parsePrs, projectFor, waitingRowFromDraft } from './board'
+import { JIRA_FIELDS, JQL, REASON_LABEL, ageOf, groupWaiting, parseIssues, parsePrs, projectFor, waitingRowFromDraft } from './board'
 import type { BoardProject } from './board'
 import { clipboardScript, labelOf, mentionBlocks, splitDraft } from './slack-html'
 import { captionOf, lookOf, mascotOf, mascotPx, mascotSvg, moodOf, petColor, petFrame, signatureOf } from './pet'
@@ -117,6 +117,8 @@ const startSlackDrafts = async ($: EngineInterface, sentDays: number) => {
 const BOARD = 'board'
 const board = atom({ plugin: 'claudio', key: 'board' } as const, null)
 const waiting = atom({ plugin: 'claudio', key: 'waiting' } as const, [])
+// The sections folded shut, kept in the store so they stay folded in the next session.
+const folded = atom({ plugin: 'claudio', key: 'folded' } as const, [])
 
 const configDir = async ($: EngineInterface) => `${await home($)}/.config/claudio`
 
@@ -146,7 +148,7 @@ const boardProject = async ($: EngineInterface): Promise<BoardProject> => {
 }
 
 const refreshBoard = async ($: EngineInterface) => {
-  const { jiraInstance, githubOwners = [] } = await boardProject($)
+  const { jiraInstance, githubOwners = [], boardUrl } = await boardProject($)
   const jira =
     jiraInstance === undefined
       ? Promise.reject(new Error('No Jira for this project: set "jiraInstance" for its folder in ~/.config/claudio/board.json'))
@@ -165,6 +167,7 @@ const refreshBoard = async ($: EngineInterface) => {
     prs: g.status === 'fulfilled' ? g.value : [],
     jiraError: j.status === 'rejected' ? messageOf(j.reason) : null,
     githubError: g.status === 'rejected' ? messageOf(g.reason) : null,
+    boardUrl: boardUrl ?? null,
     at: await $.clock.now(),
   }
   await update($, board, () => snap)
@@ -210,8 +213,17 @@ const markAnswered = async ($: EngineInterface, id: string) => {
   await writeWaiting($, { ...f, rows: f.rows.filter(r => r.id !== id) })
 }
 
+const toggleFold = async ($: EngineInterface, section: string) => {
+  const now = await read($, folded)
+  const next = now.includes(section) ? now.filter(s => s !== section) : [...now, section]
+  await update($, folded, () => next)
+  await $.store.set('boardFolded', next)
+}
+
 const startBoard = async ($: EngineInterface) => {
   await $.command.register({ name: 'board', description: "Show what's in progress, what waits on whom, and what's next" })
+  const saved = await $.store.get('boardFolded').catch(() => undefined)
+  if (Array.isArray(saved)) await update($, folded, () => saved.filter((s): s is string => typeof s === 'string'))
   await scanSent($)
   void refreshBoard($).catch(() => undefined)
   $.clock.every(60_000, () => void scanSent($).catch(() => undefined))
@@ -555,6 +567,7 @@ export const register: Register = (on, options) => {
       const { Box, Text, Button, Link } = $.ui.resolve(e)
       const snap = await read($, board)
       const rows = await read($, waiting)
+      const shut = await read($, folded)
       const now = await $.clock.now()
       if (snap === null) return <Text color="text-muted">Reading Jira and GitHub…</Text>
 
@@ -578,14 +591,19 @@ export const register: Register = (on, options) => {
       )
       const prLine = (p: BoardPr) =>
         line(`pr-${p.url}`, <Link href={p.url} label={`${p.repo.split('/').pop()}#${p.number}`} />, p.title, p.isDraft ? 'draft' : age(p.updated))
-      const heading = (icon: string, title: string, count: number, tone: 'text-accent' | 'text-warning' | 'text-secondary') => (
-        <Box gap={1} alignItems="center">
-          <Text size="heading" weight="semibold" color={tone}>
-            {icon} {title}
-          </Text>
-          <Text size="caption" tabular color="text-muted">
-            {count}
-          </Text>
+      // a section folds shut from its heading; the count stays in view
+      const section = (id: string, icon: string, title: string, count: number, tone: 'text-accent' | 'text-warning' | 'text-secondary', body: () => JSX.Element) => (
+        <Box key={`section-${id}`} flexDirection="column" gap={1}>
+          <Box gap={1} alignItems="center">
+            <Button key={`fold-${id}`} label={shut.includes(id) ? '▸' : '▾'} plain dimColor onPress={() => void toggleFold($, id)} />
+            <Text size="heading" weight="semibold" color={tone}>
+              {icon} {title}
+            </Text>
+            <Text size="caption" tabular color="text-muted">
+              {count}
+            </Text>
+          </Box>
+          {!shut.includes(id) && body()}
         </Box>
       )
       const note = (text: string) => <Text color="text-muted">{text}</Text>
@@ -604,7 +622,10 @@ export const register: Register = (on, options) => {
               <Text size="title" weight="semibold">
                 🗂️ Board
               </Text>
-              <Button key="refresh" label="↻ Refresh" plain dimColor onPress={() => void Promise.all([refreshBoard($), scanSent($)]).catch(() => undefined)} />
+              <Box gap={1}>
+                {snap.boardUrl !== null && <Button key="open-board" label="↗ Open board" onPress={() => void $.process.run(['open', snap.boardUrl ?? ''])} />}
+                <Button key="refresh" label="↻ Refresh" plain dimColor onPress={() => void Promise.all([refreshBoard($), scanSent($)]).catch(() => undefined)} />
+              </Box>
             </Box>
             <Text color="text-muted">
               {inProgressCount} in progress, {waitingCount} waiting, {snap.toDo.length} to do
@@ -617,53 +638,61 @@ export const register: Register = (on, options) => {
             </Box>
           </Box>
 
-          <Box flexDirection="column" gap={1}>
-            {heading('🔨', 'In progress', inProgressCount, 'text-accent')}
-            {snap.jiraError !== null && note(snap.jiraError)}
-            {snap.inProgress.map(i => (
-              <Box key={`card-${i.key}`} flexDirection="column" borderStyle="round" borderColor="border" backgroundColor="surface-1" paddingX={1}>
-                {line(`issue-${i.key}`, <Link href={i.url} label={i.key} />, i.summary, i.status)}
-                {snap.prs.filter(p => p.ticket === i.key).map(prLine)}
-              </Box>
-            ))}
-            {loosePrs.map(prLine)}
-            {inProgressCount === 0 && snap.jiraError === null && note('Nothing in progress. Pick something from To do.')}
-          </Box>
-
-          <Box flexDirection="column" gap={1}>
-            {heading('⏳', 'Waiting on', waitingCount, 'text-warning')}
-            {snap.githubError !== null && note(snap.githubError)}
-            {groups.map(g => (
-              <Box key={`who-${g.person}`} flexDirection="column">
-                <Text weight="semibold" color="text-warning" wrap="truncate-end">
-                  {g.person}
-                </Text>
-                <Box flexDirection="column" borderStyle="round" borderColor="border" paddingX={1}>
-                  {g.items.map(item =>
-                    line(
-                      `wait-${item.rowId ?? item.url ?? item.label}`,
-                      item.url !== '' ? <Link href={item.url} label={item.label} /> : <Text color="text-secondary">{item.label}</Text>,
-                      item.detail,
-                      age(item.since),
-                      item.rowId === undefined ? undefined : (
-                        <Box flexShrink={0}>
-                          <Button key={`done-${item.rowId}`} label="✓ Done" plain dimColor onPress={() => void markAnswered($, item.rowId ?? '')} />
-                        </Box>
-                      ),
-                    ),
-                  )}
+          {section('progress', '🔨', 'In progress', inProgressCount, 'text-accent', () => (
+            <Box flexDirection="column" gap={1}>
+              {snap.jiraError !== null && note(snap.jiraError)}
+              {snap.inProgress.map(i => (
+                <Box key={`card-${i.key}`} flexDirection="column" borderStyle="round" borderColor="border" backgroundColor="surface-1" paddingX={1}>
+                  {line(`issue-${i.key}`, <Link href={i.url} label={i.key} />, i.summary, i.status)}
+                  {snap.prs.filter(p => p.ticket === i.key).map(prLine)}
                 </Box>
-              </Box>
-            ))}
-            {waitingCount === 0 && note('Nothing waiting on anyone.')}
-          </Box>
+              ))}
+              {loosePrs.map(prLine)}
+              {inProgressCount === 0 && snap.jiraError === null && note('Nothing in progress. Pick something from To do.')}
+            </Box>
+          ))}
 
-          <Box flexDirection="column" gap={1}>
-            {heading('📋', 'To do', snap.toDo.length, 'text-secondary')}
-            {toDo.map(i => line(`todo-${i.key}`, <Link href={i.url} label={i.key} />, i.summary, ''))}
-            {snap.toDo.length > toDo.length && note(`${snap.toDo.length - toDo.length} more in Jira`)}
-            {snap.toDo.length === 0 && snap.jiraError === null && note('Nothing to do. Ask for the next ticket.')}
-          </Box>
+          {section('waiting', '⏳', 'Waiting on', waitingCount, 'text-warning', () => (
+            <Box flexDirection="column" gap={1}>
+              {snap.githubError !== null && note(snap.githubError)}
+              {groups.map(g => (
+                <Box key={`who-${g.person}`} flexDirection="column">
+                  <Text weight="semibold" color="text-warning" wrap="truncate-end">
+                    {g.person}
+                  </Text>
+                  <Box flexDirection="column" borderStyle="round" borderColor="border" paddingX={1}>
+                    {g.items.map(item =>
+                      line(
+                        `wait-${item.rowId ?? item.url ?? item.label}`,
+                        <Box gap={1}>
+                          <Text size="caption" color="text-muted">
+                            {REASON_LABEL[item.reason]}
+                          </Text>
+                          {item.url !== '' ? <Link href={item.url} label={item.label} /> : <Text color="text-secondary">{item.label}</Text>}
+                        </Box>,
+                        item.detail,
+                        age(item.since),
+                        item.rowId === undefined ? undefined : (
+                          <Box flexShrink={0}>
+                            <Button key={`done-${item.rowId}`} label="✓ Done" plain dimColor onPress={() => void markAnswered($, item.rowId ?? '')} />
+                          </Box>
+                        ),
+                      ),
+                    )}
+                  </Box>
+                </Box>
+              ))}
+              {waitingCount === 0 && note('Nothing waiting on anyone.')}
+            </Box>
+          ))}
+
+          {section('todo', '📋', 'To do', snap.toDo.length, 'text-secondary', () => (
+            <Box flexDirection="column" gap={0}>
+              {toDo.map(i => line(`todo-${i.key}`, <Link href={i.url} label={i.key} />, i.summary, ''))}
+              {snap.toDo.length > toDo.length && note(`${snap.toDo.length - toDo.length} more in Jira`)}
+              {snap.toDo.length === 0 && snap.jiraError === null && note('Nothing to do. Ask for the next ticket.')}
+            </Box>
+          ))}
         </Box>
       )
     })

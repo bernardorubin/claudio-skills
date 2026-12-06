@@ -50,10 +50,12 @@ test('groups what waits on whom, oldest first, and leaves in-progress PRs out', 
     prs: parsePrs(JSON.stringify([pr('acme/web', 12, 'HPY-1: Fix the thing'), pr('acme/api', 3, 'HPY-5: Add the field')])),
     jiraError: null,
     githubError: null,
+    boardUrl: null,
     at: 0,
   }
   const groups = groupWaiting(snap, [{ id: 'nick-1.md', who: 'Nick', what: 'rotate?', where: '#team', whereUrl: 'https://x', since: 1 }])
-  expect(groups.map(g => g.person)).toEqual(['Nick', 'Jose', 'Blocked', 'Review or merge'])
+  expect(groups.map(g => g.person)).toEqual(['Nick', 'Jose', 'Unknown blocker', 'Reviewers'])
+  expect(groups.map(g => g.items[0]?.reason)).toEqual(['reply', 'finish', 'blocked', 'review'])
   expect(groups[0]?.items[0]).toMatchObject({ rowId: 'nick-1.md', label: '#team' })
   expect(groups[3]?.items.map(i => i.label)).toEqual(['api#3'])
   expect([ageOf(0, 10), ageOf(1, 30 * 60_000), ageOf(1, 5 * 3_600_000), ageOf(1, 3 * 86_400_000)]).toEqual(['', '30m', '5h', '3d'])
@@ -85,7 +87,7 @@ const ASK = '---\npost_in: [#team-software thread](https://x.slack.com/archives/
 test('the board lists work in progress, what waits on whom and what is next, and its buttons fill the prompt', async ($, on) => {
   mock.clock(on, { now: Date.parse('2026-12-05T20:00:00Z') })
   const files = new Map<string, string>([
-    ['/Users/test/.config/claudio/board.json', '{"jiraInstance":"acme"}'],
+    ['/Users/test/.config/claudio/board.json', JSON.stringify({ projects: { '/Users/test': { jiraInstance: 'acme', githubOwners: ['acme'], boardUrl: 'https://acme.atlassian.net/jira/board/1' } } })],
     [`${SENT}/nick-1205-1143.md`, ASK],
   ])
   const filled: string[] = []
@@ -96,7 +98,9 @@ test('the board lists work in progress, what waits on whom and what is next, and
     return { value: undefined }
   })
   on('fs.list', ($, e) => ({ value: e.path === SENT ? [{ name: 'nick-1205-1143.md', kind: 'file' as const, size: ASK.length, mtimeMs: Date.parse('2026-12-05T17:45:00Z'), isLink: false }] : [] }))
+  const runs: string[][] = []
   on('process.run', ($, e) => {
+    runs.push([...e.argv])
     if (e.argv[0] === 'jira-curl') {
       const jql = decodeURIComponent(/jql=([^&]+)/.exec(e.argv[3] ?? '')?.[1] ?? '')
       const issues = jql.includes('"In Progress"')
@@ -118,7 +122,8 @@ test('the board lists work in progress, what waits on whom and what is next, and
   on('ui.open', () => ({ value: { isPlaced: true as const } }))
   on('ui.toast', () => ({ value: undefined }))
   on('session.cwd', () => ({ value: '/Users/test' }))
-  on('store.get', () => ({ value: true }))
+  on('store.get', ($, e) => ({ value: e.key === 'boardFolded' ? undefined : true }))
+  on('store.set', () => ({ value: undefined }))
   on('store.delete', () => ({ value: undefined }))
   on('command.register', ($, e) => ({ value: { command: e.name } }))
   on('session.start', () => ({ cwd: '/Users/test' }))
@@ -132,7 +137,7 @@ test('the board lists work in progress, what waits on whom and what is next, and
   for (let i = 0; i < 50; i++) await Promise.resolve()
 
   const ui = await $.ui.mount({ plugin: 'claudio', surface: 'desktop', ...PANE })
-  for (const text of ['🔨 In progress', '⏳ Waiting on', '📋 To do', 'Nick Conn', 'Jose', 'Review or merge', 'HPY-7100 summary', 'HPY-7110 summary', '@Nick can you rotate the backend keys?']) {
+  for (const text of ['🔨 In progress', '⏳ Waiting on', '📋 To do', 'Nick Conn', 'Jose', 'Reviewers', '💬 Slack reply', '🛠️ to finish', 'HPY-7100 summary', 'HPY-7110 summary', '@Nick can you rotate the backend keys?']) {
     expect(await ui.find({ type: 'Text', text })).toBeDefined()
   }
   const links = (await ui.findAll({ type: 'Link' })).map(l => String(l.props.label))
@@ -142,9 +147,21 @@ test('the board lists work in progress, what waits on whom and what is next, and
 
   await ui.press({ key: 'cmd-/wrap-session' })
   expect(filled).toEqual(['/wrap-session'])
+  expect(runs.some(r => r[0] === 'gh' && r.includes('--owner') && r.includes('acme'))).toBe(true)
 
-  await ui.press({ key: 'done-nick-1205-1143.md' })
+  // Open board opens the project's board; a heading folds its section shut
+  await ui.press({ key: 'open-board' })
+  expect(runs).toContainEqual(['open', 'https://acme.atlassian.net/jira/board/1'])
+  await ui.press({ key: 'fold-todo' })
+  await ui.unmount()
+  const folded = await $.ui.mount({ plugin: 'claudio', surface: 'desktop', ...PANE })
+  expect(await folded.find({ type: 'Text', text: 'HPY-7110 summary' })).toBeUndefined()
+  expect(await folded.find({ type: 'Text', text: '📋 To do' })).toBeDefined()
+  await folded.unmount()
+  const ui2 = await $.ui.mount({ plugin: 'claudio', surface: 'desktop', ...PANE })
+
+  await ui2.press({ key: 'done-nick-1205-1143.md' })
   for (let i = 0; i < 20; i++) await Promise.resolve()
   expect(JSON.parse(files.get('/Users/test/.config/claudio/waiting-on.json') ?? '{}').rows).toEqual([])
-  await ui.unmount()
+  await ui2.unmount()
 })

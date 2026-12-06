@@ -14,6 +14,8 @@ export type BoardSnap = {
   prs: BoardPr[]
   jiraError: string | null
   githubError: string | null
+  // the project's tracker board (the Jira board, a Docket board), opened by the pane's Open board button
+  boardUrl: string | null
   at: number
 }
 // A sent Slack draft still waiting on a reply; /slack-triage drops it once answered.
@@ -27,6 +29,6 @@ export type UsageSnap = {
 
 declare module 'claude-code' {
   interface PluginState {
-    'claudio': { drafts: Draft[]; snap: UsageSnap | null; blocked: string | null; tick: number; tool: string | null; plays: number; skill: string | null; outdated: string | null; command: string | null; flash: Flash | null; compacting: boolean; typing: boolean; endedAt: number; board: BoardSnap | null; waiting: WaitingRow[] }
+    'claudio': { drafts: Draft[]; snap: UsageSnap | null; blocked: string | null; tick: number; tool: string | null; plays: number; skill: string | null; outdated: string | null; command: string | null; flash: Flash | null; compacting: boolean; typing: boolean; endedAt: number; board: BoardSnap | null; waiting: WaitingRow[]; folded: string[] }
   }
 }

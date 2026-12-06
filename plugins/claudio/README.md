@@ -414,7 +414,8 @@ A pane beside the chat with where your work stands, read live from Jira and GitH
 
 - **Buttons**: Wrap session, Handoff, Super-triage and Standup put that command in the prompt box (press Enter to run it; a mod can fill the box but not submit it).
 - **In progress**: your Jira tickets in progress (not Blocked), each with its open PRs, plus draft PRs with no such ticket.
-- **Waiting on**, grouped by person: Slack asks you sent that are still unanswered, tickets you reported that someone else holds, your Blocked tickets (under the ticket blocking them), and your ready PRs waiting on a review or merge. Each row shows its age.
+- **Waiting on**, grouped by person, each row tagged with what it waits for: 💬 a Slack reply to an ask you sent, 🛠️ someone finishing a ticket you reported, 👀 a review or merge of your ready PR, or ⛔ the ticket blocking yours. Each row shows its age.
+- **Sections fold**: the ▾ beside a heading folds it shut (the count stays), and folds carry into the next session. **Open board** opens the project's tracker board; **Refresh** refetches Jira and GitHub and rescans sent drafts now.
 - **To do**: your To Do tickets in Jira's rank order (up to 15).
 
 Slack asks come from your drafts: once you press Sent (in the `/slack-drafts` pane or on the phone page) on a draft that tags someone or asks a question, the board adds a row from its `tag` and `post_in` lines. `/slack-triage` removes the rows that got a reply, and each row has a Done button. They live in `~/.config/claudio/waiting-on.json`.
@@ -424,13 +425,13 @@ Each project gets its own board, picked by the session's folder in `~/.config/cl
 ```json
 {
   "projects": {
-    "/Users/you/apps/acme": { "jiraInstance": "acme", "githubOwners": ["acme-org"] },
+    "/Users/you/apps/acme": { "jiraInstance": "acme", "githubOwners": ["acme-org"], "boardUrl": "https://acme.atlassian.net/jira/software/c/projects/ACME/boards/1" },
     "/Users/you/apps/client": { "githubOwners": ["client-org"] }
   }
 }
 ```
 
-`jiraInstance` is your `jira-curl` instance (leave it out for a project without Jira) and `githubOwners` limits the PRs to those owners (all of yours when left out). Rows older than 30 days drop off Waiting on. A source that fails shows its error and the rest still draws. It refreshes every five minutes and on the Refresh button. On by default; turn off the **Board** option in `/config` to remove it.
+`jiraInstance` is your `jira-curl` instance (leave it out for a project without Jira), `githubOwners` limits the PRs to those owners (all of yours when left out), and `boardUrl` is what the pane's Open board button opens. Rows older than 30 days drop off Waiting on. A source that fails shows its error and the rest still draws. It refreshes every five minutes and on the Refresh button. On by default; turn off the **Board** option in `/config` to remove it.
 
 ### `/slack-drafts`
 
