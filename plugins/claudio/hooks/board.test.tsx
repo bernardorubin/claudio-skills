@@ -154,7 +154,7 @@ const ok = (stdout: string) => ({ value: { exitCode: 0, stdout, stderr: '', isSt
 const SENT = '/Users/test/Desktop/slack-drafts/sent'
 const ASK = '---\npost_in: [#eng thread](https://x.slack.com/archives/C1/p1)\ntag: [Sam Lee](https://x.slack.com/team/U1)\n---\n@Sam can you check the deploy?'
 
-test('the pane lists work in progress, what waits on whom and what is next, and its buttons fill the prompt', async ($, on) => {
+test('the pane lists work in progress, what waits on whom and what is next, and its buttons run their commands', async ($, on) => {
   mock.clock(on, { now: Date.parse('2026-12-05T20:00:00Z') })
   const files = new Map<string, string>([
     ['/Users/test/.config/claudio/work-status.json', JSON.stringify({ projects: { '/Users/test': { jiraInstance: 'acme', githubOwners: ['acme'], boardUrl: 'https://acme.atlassian.net/jira/board/1', boardName: 'Jira Web Board' } } })],
@@ -188,6 +188,10 @@ test('the pane lists work in progress, what waits on whom and what is next, and 
   on('prompt.fill', ($, e) => {
     filled.push(e.text)
     return { isFilled: true }
+  })
+  on('command.run', ($, e) => {
+    filled.push(e.args === '' ? `/${e.command}` : `/${e.command} ${e.args}`)
+    return { text: '' }
   })
   on('ui.open', () => ({ value: { isPlaced: true as const } }))
   on('ui.toast', () => ({ value: undefined }))
@@ -301,7 +305,7 @@ test('the pane lists work in progress, what waits on whom and what is next, and 
 })
 
 test('a project with no settings still gets the pane, from its git remotes, and offers setup', async ($, on) => {
-  mock.clock(on, { now: Date.parse('2026-12-05T20:00:00Z') })
+  const clock = mock.clock(on, { now: Date.parse('2026-12-05T20:00:00Z') })
   const filled: string[] = []
   const runs: string[][] = []
   on('env.get', ($, e) => ({ value: e.name === 'HOME' ? '/Users/test' : undefined }))
@@ -319,10 +323,18 @@ test('a project with no settings still gets the pane, from its git remotes, and 
     filled.push(e.text)
     return { isFilled: true }
   })
+  on('command.run', ($, e) => {
+    filled.push(e.args === '' ? `/${e.command}` : `/${e.command} ${e.args}`)
+    return { text: '' }
+  })
   on('ui.open', () => ({ value: { isPlaced: true as const } }))
   on('ui.toast', () => ({ value: undefined }))
-  on('store.get', () => ({ value: undefined }))
-  on('store.set', () => ({ value: undefined }))
+  const store = new Map<string, unknown>()
+  on('store.get', ($, e) => ({ value: store.get(e.key) }))
+  on('store.set', ($, e) => {
+    store.set(e.key, e.value)
+    return { value: undefined }
+  })
   on('store.delete', () => ({ value: undefined }))
   on('command.register', ($, e) => ({ value: { command: e.name } }))
   on('session.start', () => ({ cwd: '/Users/test/client' }))
@@ -342,6 +354,16 @@ test('a project with no settings still gets the pane, from its git remotes, and 
   await ui.press({ key: 'setup' })
   expect(filled).toEqual(['/work-status-setup'])
   await ui.unmount()
+  // opening the pane in this unset folder starts its setup, once; the next open just opens it
+  filled.length = 0
+  const first = await $.command.run({ command: 'work-status', args: '', origin: { kind: 'composer' }, presentation: { isFullscreen: false, columns: 80 } })
+  await clock.advance(5)
+  expect(first.text).toBe('Work status is open; setting this project up')
+  expect(filled).toEqual(['/work-status-setup'])
+  const again = await $.command.run({ command: 'work-status', args: '', origin: { kind: 'composer' }, presentation: { isFullscreen: false, columns: 80 } })
+  await clock.advance(5)
+  expect(again.text).toBe('Work status is open')
+  expect(filled).toEqual(['/work-status-setup'])
 })
 
 test('a tracker command prints a JSON array of tickets; nothing, keyless items or another shape is an error', async () => {
@@ -381,6 +403,7 @@ test('a project on another tracker reads each list through its command', async (
     return ok('[]')
   })
   on('prompt.fill', () => ({ isFilled: true }))
+  on('command.run', () => ({ text: '' }))
   on('ui.open', () => ({ value: { isPlaced: true as const } }))
   on('ui.toast', () => ({ value: undefined }))
   on('store.get', () => ({ value: undefined }))
@@ -443,6 +466,7 @@ test('a project on Jira through the Atlassian MCP reads each list through the co
   })
   on('process.run', () => ok('[]'))
   on('prompt.fill', () => ({ isFilled: true }))
+  on('command.run', () => ({ text: '' }))
   on('ui.open', () => ({ value: { isPlaced: true as const } }))
   on('ui.toast', () => ({ value: undefined }))
   on('store.get', () => ({ value: undefined }))
@@ -487,6 +511,7 @@ test('no tracker is a choice, and a broken asks file shows on Blocked instead of
   on('session.cwd', () => ({ value: '/Users/test/client' }))
   on('process.run', () => ok('[]'))
   on('prompt.fill', () => ({ isFilled: true }))
+  on('command.run', () => ({ text: '' }))
   on('ui.open', () => ({ value: { isPlaced: true as const } }))
   on('ui.toast', () => ({ value: undefined }))
   on('store.get', () => ({ value: 'waiting' }))

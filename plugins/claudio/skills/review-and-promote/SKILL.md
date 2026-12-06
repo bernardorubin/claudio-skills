@@ -7,7 +7,7 @@ description: Use when a teammate hands over work for review, like "Sam messaged 
 
 The loop the user runs when a teammate says "ready for review": review it, decide, act, tell them.
 This is a conductor: `pr-review` reviews, `review-cycle` fixes, `promote-to-prod` ships,
-`write-slack-message` drafts the reply. Don't reimplement any of them.
+`assign-next` picks their next tickets, `write-slack-message` drafts the reply. Don't reimplement any of them.
 
 ## Arguments
 
@@ -75,10 +75,10 @@ Draft the reply through `write-slack-message`, in the thread or DM they wrote in
 - **Promoted**: what's live on prod (the release PR and ticket, linked) and what was changed on the
   way (the fixes we made, if b or d).
 - **Not promoted**: what to fix, linked to the review comment, and that it goes out once that's done.
-- **What's next for them**: their next not-started ticket, in the tracker's order. In Jira:
-  `assignee = "<their accountId>" AND statusCategory = "To Do" ORDER BY Rank` through `jira-cli`
-  (look the accountId up with `/rest/api/3/user/search`, never from memory). Link it. If they have
-  nothing queued, say so and leave the next pick to the user.
+- **What's next for them**: run `assign-next` Steps 1 to 4 for them (read their queue, propose,
+  assign what the user picks), and put its tickets in this reply rather than a second message. If
+  the user doesn't want to assign anything now, name their next queued ticket, linked, or say they
+  have nothing queued.
 
 ## Boundaries
 
