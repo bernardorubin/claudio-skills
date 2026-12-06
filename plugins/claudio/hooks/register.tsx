@@ -909,7 +909,7 @@ export const register: Register = (on, options) => {
 
           <Box flexDirection="column" gap={1}>
           <Text size="heading" weight="semibold">
-            Your work
+            Current work
           </Text>
           <Box gap={1} flexWrap="wrap" alignItems="center">
             {tabs.map(([id, title, count]) => (
