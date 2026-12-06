@@ -55,13 +55,16 @@ tracker the docs name, "another tracker", and "no tracker" (the pane then shows 
 **Jira through jira-curl** needs nothing more: set `jiraInstance`. Recommend it when an instance
 exists: it works in headless runs and never needs a sign-in renewed.
 
-**Jira through the Atlassian MCP** is for a user with no `jira-curl` instance. Find the connector's
-name as `/mcp` lists it (in the desktop app, the connectors list; it's usually "Atlassian MCP" or
-"claude.ai Atlassian"), and the site with its `getAccessibleAtlassianResources` tool
-(`https://acme.atlassian.net`). Run its `searchJiraIssuesUsingJql` once with `cloudId` set to the
-site's host and `jql` set to `assignee = currentUser() ORDER BY updated DESC` to check it answers. Set
-`"jiraMcp": { "server": "<name>", "site": "<site URL>" }`. If the connector isn't signed in, ask the
-user to sign in through `/mcp`, and stop there.
+**Jira through the Atlassian MCP** is for a user with no `jira-curl` instance. The pane is a mod, and
+a mod reaches only the servers `/mcp` lists, so this needs the Atlassian plugin's server
+(`plugin:atlassian:atlassian`, from `/plugin install atlassian@claude-plugins-official`); the desktop
+app's own Atlassian connector isn't reachable from a mod. Find the site with the server's
+`getAccessibleAtlassianResources` tool (`https://acme.atlassian.net`), and run its
+`searchJiraIssuesUsingJql` once with `cloudId` set to the site's host and `jql` set to
+`assignee = currentUser() ORDER BY updated DESC` to check it answers. Set
+`"jiraMcp": { "server": "plugin:atlassian:atlassian", "site": "<site URL>" }`. If the plugin isn't
+installed or its server isn't signed in, ask the user to install it or sign in through `/mcp`, and
+stop there.
 
 **Any other tracker** gets a tracker command: a script the pane runs once per list, with the list's
 name as its last argument, every few minutes. It must:

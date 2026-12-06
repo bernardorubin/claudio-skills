@@ -420,14 +420,14 @@ test('the Atlassian MCP answers like jira-curl, inside data and without self lin
 
 test('a project on Jira through the Atlassian MCP reads each list through the connector', async ($, on) => {
   mock.clock(on, { now: Date.parse('2026-12-05T20:00:00Z') })
-  const config = { projects: { '/Users/test/client': { jiraMcp: { server: 'Atlassian MCP', site: 'https://acme.atlassian.net' }, githubOwners: ['client-org'] } } }
+  const config = { projects: { '/Users/test/client': { jiraMcp: { server: 'atlassian', site: 'https://acme.atlassian.net' }, githubOwners: ['client-org'] } } }
   const calls: { server: string; tool: string; args: Record<string, unknown> }[] = []
   on('env.get', ($, e) => ({ value: e.name === 'HOME' ? '/Users/test' : undefined }))
   on('fs.read', ($, e) => (e.path.endsWith('/work-status.json') ? { value: JSON.stringify(config) } : { deny: 'ENOENT' }))
   on('fs.write', () => ({ value: undefined }))
   on('fs.list', () => ({ value: [] }))
   on('session.cwd', () => ({ value: '/Users/test/client' }))
-  on('mcp.connect', ($, e) => ({ value: e.server === 'Atlassian MCP' ? { isConnected: true as const, server: 'claude.ai Atlassian MCP' } : { isConnected: false as const, reason: 'unlisted' as const, message: `no server named ${e.server}` } }))
+  on('mcp.connect', ($, e) => ({ value: e.server === 'atlassian' ? { isConnected: true as const, server: 'plugin:atlassian:atlassian' } : { isConnected: false as const, reason: 'unlisted' as const, message: `no server named ${e.server}` } }))
   on('mcp.call', ($, e) => {
     calls.push({ server: e.server, tool: e.tool, args: e.args })
     const jql = String(e.args.jql)
@@ -460,7 +460,7 @@ test('a project on Jira through the Atlassian MCP reads each list through the co
   for (let i = 0; i < 200; i++) await Promise.resolve()
   expect(calls).toHaveLength(4)
   // the call goes to the name connect answered
-  expect(calls[0]).toMatchObject({ server: 'claude.ai Atlassian MCP', tool: 'searchJiraIssuesUsingJql', args: { cloudId: 'acme.atlassian.net', view: 'full' } })
+  expect(calls[0]).toMatchObject({ server: 'plugin:atlassian:atlassian', tool: 'searchJiraIssuesUsingJql', args: { cloudId: 'acme.atlassian.net', view: 'full' } })
   const ui = await $.ui.mount({ plugin: 'claudio', surface: 'desktop', ...PANE })
   expect(await ui.find({ type: 'Text', text: 'Ship the cart' })).toBeDefined()
   expect((await ui.findAll({ type: 'Link' })).map(l => String(l.props.href))).toContain('https://acme.atlassian.net/browse/ACME-7')
@@ -504,11 +504,11 @@ test('no tracker is a choice, and a broken asks file shows on Blocked instead of
   expect(writes).not.toContain('/Users/test/.config/claudio/waiting-on.json')
   // the stored tab is Blocked: the file's error is there, in red, and no setup card
   const ui = await $.ui.mount({ plugin: 'claudio', surface: 'desktop', ...PANE })
-  expect((await ui.find({ type: 'Text', text: "Slack asks: waiting-on.json doesn't parse" }))?.props.color).toBe('text-danger')
+  expect((await ui.find({ type: 'Text', text: "Slack asks: waiting-on.json doesn't parse" }))?.props.color).toBe('error')
   expect(await ui.find({ key: 'setup' })).toBeUndefined()
   await ui.press({ key: 'tab-progress' })
   await ui.unmount()
   const progress = await $.ui.mount({ plugin: 'claudio', surface: 'desktop', ...PANE })
-  expect((await progress.find({ type: 'Text', text: 'No tracker set up.' }))?.props.color).toBe('text-muted')
+  expect((await progress.find({ type: 'Text', text: 'No tracker set up.' }))?.props.color).toBe('inactive')
   await progress.unmount()
 })

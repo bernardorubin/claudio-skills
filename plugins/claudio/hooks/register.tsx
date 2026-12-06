@@ -693,7 +693,7 @@ export const register: Register = (on, options) => {
       await read($, picks)
       const askError = await read($, waitingError)
       const now = await $.clock.now()
-      if (snap === null) return <Text color="text-muted">Reading your tickets and PRs…</Text>
+      if (snap === null) return <Text color="inactive">Reading your tickets and PRs…</Text>
 
       const age = (since: number) => ageOf(since, now)
       // "updated 2h ago"; ageOf says '' for an unknown time and '0m' under a minute
@@ -702,13 +702,13 @@ export const register: Register = (on, options) => {
         return a === '' ? '' : a === '0m' ? 'updated just now' : `updated ${a} ago`
       }
       const facts = (...parts: string[]) => parts.filter(Boolean).join(', ')
-      const note = (text: string) => <Text color="text-muted">{text}</Text>
+      const note = (text: string) => <Text color="inactive">{text}</Text>
       const failed = (...errors: (string | null)[]) =>
         errors.flatMap(error =>
           error === null
             ? []
             : [
-                <Text key={`error-${error}`} color="text-danger" wrap="wrap">
+                <Text key={`error-${error}`} color="error" wrap="wrap">
                   {error}
                 </Text>,
               ],
@@ -724,9 +724,10 @@ export const register: Register = (on, options) => {
             t
           ),
         )
-      // a status in its color: blocked red, review purple, QA pink, in progress blue, done green, the rest muted
+      // a status in its color (the theme's own keys): blocked red, review purple, QA amber, in progress
+      // blue, done green, the rest grey
       const statusColor = (status: string) =>
-        /blocked/i.test(status) ? 'text-danger' : /qa/i.test(status) ? 'text-pro' : /review/i.test(status) ? 'merged' : /done/i.test(status) ? 'text-success' : /progress/i.test(status) ? 'text-accent' : 'text-muted'
+        /blocked/i.test(status) ? 'error' : /review/i.test(status) ? 'merged' : /qa/i.test(status) ? 'warning' : /done/i.test(status) ? 'success' : /progress/i.test(status) ? 'suggestion' : 'inactive'
       // Each row is one line: a caret, the key (a link to the ticket, PR or thread), the title, then its
       // status and age. Closed it's truncated (the key never wraps); the title opens it to the whole
       // text and its buttons.
@@ -737,8 +738,8 @@ export const register: Register = (on, options) => {
             <Box gap={1} alignItems="flex-start">
               <Box flexGrow={1} flexShrink={1} minWidth={0} alignItems="flex-start">
                 <Box flexShrink={0}>
-                  <Text color="text-muted">{isOpen ? '▾ ' : '▸ '}</Text>
-                  {r.href !== '' ? <Link href={r.href} label={r.label} /> : <Text color="text-accent">{r.label}</Text>}
+                  <Text color="inactive">{isOpen ? '▾ ' : '▸ '}</Text>
+                  {r.href !== '' ? <Link href={r.href} label={r.label} /> : <Text color="suggestion">{r.label}</Text>}
                 </Box>
                 <Box flexGrow={1} flexShrink={1} minWidth={0}>
                   <Button key={`toggle-${r.id}`} plain onPress={() => toggleOpen($, r.id)}>
@@ -755,7 +756,7 @@ export const register: Register = (on, options) => {
                   </Text>
                 )}
                 {r.right !== '' && (
-                  <Text size="caption" tabular color="text-muted">
+                  <Text size="caption" tabular color="inactive">
                     {r.right}
                   </Text>
                 )}
@@ -775,7 +776,7 @@ export const register: Register = (on, options) => {
       // PR into the command)
       const rowBar = (id: string, b: { meta?: string; commands?: [string, string][]; extra?: JSX.Element[] }) => (
         <Box key="bar" gap={1} flexWrap="wrap" alignItems="center">
-          {b.meta !== undefined && b.meta !== '' && <Text color="text-muted">{b.meta}</Text>}
+          {b.meta !== undefined && b.meta !== '' && <Text color="inactive">{b.meta}</Text>}
           {(b.commands ?? []).map(([label, command]) => (
             <Button key={`act-${id}-${command}`} label={label} onPress={() => fill(command)} />
           ))}
@@ -874,7 +875,7 @@ export const register: Register = (on, options) => {
         <Box>
           <Button key={`fold-${id}`} plain onPress={() => toggleFold($, id)}>
             {[
-              <Text key="caret" color="text-muted">
+              <Text key="caret" color="inactive">
                 {shut.includes(id) ? '▸ ' : '▾ '}
               </Text>,
               ...parts,
@@ -912,10 +913,10 @@ export const register: Register = (on, options) => {
             return (
               <Box key={`${prefix}-${g.person}`} flexDirection="column">
                 {heading(id, [
-                  <Text key="who" weight="semibold" color="text-warning">
+                  <Text key="who" weight="semibold">
                     {`${g.person} `}
                   </Text>,
-                  <Text key="sum" size="caption" color="text-muted">
+                  <Text key="sum" size="caption" color="inactive">
                     {reasonSummary(g.items)}
                   </Text>,
                 ])}
@@ -954,7 +955,7 @@ export const register: Register = (on, options) => {
                 🗂️ Work status
               </Text>
               <Box gap={1} alignItems="center" flexWrap="wrap">
-                <Text size="caption" color="text-muted">
+                <Text size="caption" color="inactive">
                   {`Refreshed ${new Date(snap.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`}
                 </Text>
                 {boardUrl !== null && (
@@ -1002,14 +1003,14 @@ export const register: Register = (on, options) => {
                     <Text key="title" weight={id === current[0] ? 'semibold' : 'regular'}>
                       {`${title} `}
                     </Text>,
-                    <Text key="count" tabular color="text-muted">
+                    <Text key="count" tabular color="inactive">
                       {String(count)}
                     </Text>,
                   ]}
                 </Button>
               ))}
             </Box>
-            <Text size="caption" color="text-muted">
+            <Text size="caption" color="inactive">
               {current[3]}
             </Text>
             {section('progress', () => (
