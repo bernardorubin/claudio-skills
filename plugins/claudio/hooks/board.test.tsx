@@ -57,6 +57,7 @@ test('groups what waits on whom, oldest first, and leaves in-progress PRs out', 
     jiraError: null,
     githubError: null,
     boardUrl: null,
+    boardName: null,
     configured: true,
     owners: [],
     at: 0,
@@ -96,7 +97,7 @@ const ASK = '---\npost_in: [#team-software thread](https://x.slack.com/archives/
 test('the board lists work in progress, what waits on whom and what is next, and its buttons fill the prompt', async ($, on) => {
   mock.clock(on, { now: Date.parse('2026-12-05T20:00:00Z') })
   const files = new Map<string, string>([
-    ['/Users/test/.config/claudio/board.json', JSON.stringify({ projects: { '/Users/test': { jiraInstance: 'acme', githubOwners: ['acme'], boardUrl: 'https://acme.atlassian.net/jira/board/1' } } })],
+    ['/Users/test/.config/claudio/board.json', JSON.stringify({ projects: { '/Users/test': { jiraInstance: 'acme', githubOwners: ['acme'], boardUrl: 'https://acme.atlassian.net/jira/board/1', boardName: 'Jira Web Board' } } })],
     [`${SENT}/nick-1205-1143.md`, ASK],
   ])
   const filled: string[] = []
@@ -146,11 +147,16 @@ test('the board lists work in progress, what waits on whom and what is next, and
   for (let i = 0; i < 50; i++) await Promise.resolve()
 
   const ui0 = await $.ui.mount({ plugin: 'claudio', surface: 'desktop', ...PANE })
-  for (const text of ['🔨 In progress', '⏳ Waiting on', '📋 To do', 'Nick Conn', 'Jose', 'Reviewers', '💬 Slack reply', '🛠️ to finish', 'HPY-7100 summary', 'HPY-7110 summary', '@Nick can you rotate the backend keys?']) {
+  for (const text of ['🔨 In progress', '🚧 Blocked', '📋 To do', 'Nick Conn', 'Jose', 'Reviewers', '💬 Slack reply', '🛠️ to finish', 'HPY-7100 summary', 'HPY-7110 summary', '@Nick can you rotate the backend keys?']) {
     expect(await ui0.find({ type: 'Text', text })).toBeDefined()
   }
   expect(await ui0.find({ type: 'Text', text: 'api#41' })).toBeDefined()
   // opening a ticket shows its PRs and links; the draft PR sits under its ticket
+  expect((await ui0.find({ key: 'open-board' }))?.props.label).toBe('↗ Open Jira Web Board')
+  expect(await ui0.find({ type: 'Text', text: '@Nick' })).toBeDefined() // mentions drawn apart, in purple
+  await ui0.press({ key: 'cmd-/vercel-triage' })
+  expect(filled).toEqual(['/vercel-triage'])
+  filled.length = 0
   await ui0.press({ key: 'toggle-issue-HPY-7100' })
   await ui0.unmount()
   const opened = await $.ui.mount({ plugin: 'claudio', surface: 'desktop', ...PANE })

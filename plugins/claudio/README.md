@@ -412,10 +412,10 @@ Desktop draws an animated SVG (still under reduced motion); the terminal draws i
 
 A pane beside the chat with where your work stands, read live from Jira and GitHub (nothing to keep in sync):
 
-- **Buttons**: Wrap session, Handoff, Super-triage and Standup put that command in the prompt box (press Enter to run it; a mod can fill the box but not submit it).
+- **Buttons**: Wrap session, Handoff, Standup and Session status, and a Triage row (All, Slack, Inbox, Figma, Vercel), put that command in the prompt box (press Enter to run it; a mod can fill the box but not submit it).
 - **In progress**: your Jira tickets in progress (not Blocked), each with its open PRs, plus draft PRs with no such ticket.
-- **Waiting on**, grouped by person, each row tagged with what it waits for: 💬 a Slack reply to an ask you sent, 🛠️ someone finishing a ticket you reported, 👀 a review or merge of your ready PR, or ⛔ the ticket blocking yours. Each row shows its age.
-- **Sections fold**: the ▾ beside a heading folds it shut (the count stays), and folds carry into the next session. **Open board** opens the project's tracker board; **Refresh** refetches Jira and GitHub and rescans sent drafts now.
+- **Blocked**, grouped by the person you're waiting on, each row tagged with what it waits for: 💬 a Slack reply to an ask you sent, 🛠️ someone finishing a ticket you reported, 👀 a review or merge of your ready PR, or ⛔ the ticket blocking yours. Each row shows its age, and @names in Slack asks show in purple, as in the drafts pane.
+- **Sections fold**: the ▾ beside a heading folds it shut (the count stays), and folds carry into the next session. **Open <board name>** opens the project's tracker board; **Refresh** refetches Jira and GitHub and rescans sent drafts now.
 - **To do**: your To Do tickets in Jira's rank order (up to 15).
 
 Every row opens on a click to its whole text, details and links (Open in Jira, on GitHub, in Slack).
@@ -427,13 +427,13 @@ Each project gets its own board, picked by the session's folder. Before a projec
 ```json
 {
   "projects": {
-    "/Users/you/apps/acme": { "jiraInstance": "acme", "githubOwners": ["acme-org"], "boardUrl": "https://acme.atlassian.net/jira/software/c/projects/ACME/boards/1" },
+    "/Users/you/apps/acme": { "jiraInstance": "acme", "githubOwners": ["acme-org"], "boardUrl": "https://acme.atlassian.net/jira/software/c/projects/ACME/boards/1", "boardName": "Jira Web Board" },
     "/Users/you/apps/client": { "githubOwners": ["client-org"] }
   }
 }
 ```
 
-`jiraInstance` is your `jira-curl` instance (leave it out for a project without Jira), `githubOwners` limits the PRs to those owners (all of yours when left out), and `boardUrl` is what the pane's Open board button opens. Rows older than 30 days drop off Waiting on. A source that fails shows its error and the rest still draws. It refreshes every five minutes and on the Refresh button. On by default; turn off the **Board** option in `/config` to remove it.
+`jiraInstance` is your `jira-curl` instance (leave it out for a project without Jira), `githubOwners` limits the PRs to those owners (all of yours when left out), and `boardUrl` and `boardName` are the board the pane's Open button opens and names. Rows older than 30 days drop off Waiting on. A source that fails shows its error and the rest still draws. It refreshes every five minutes and on the Refresh button. On by default; turn off the **Board** option in `/config` to remove it.
 
 ### `/slack-drafts`
 

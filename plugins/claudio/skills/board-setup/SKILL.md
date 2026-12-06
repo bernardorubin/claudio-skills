@@ -10,7 +10,7 @@ description: Use when the user wants claudio's /board pane set up for the curren
 ```json
 {
   "projects": {
-    "/Users/you/apps/acme": { "jiraInstance": "acme", "githubOwners": ["acme-org"], "boardUrl": "https://acme.atlassian.net/secure/RapidBoard.jspa?rapidView=12" }
+    "/Users/you/apps/acme": { "jiraInstance": "acme", "githubOwners": ["acme-org"], "boardUrl": "https://acme.atlassian.net/secure/RapidBoard.jspa?rapidView=12", "boardName": "Jira Web Board" }
   }
 }
 ```
@@ -53,8 +53,9 @@ jira-curl <instance> GET /rest/api/3/serverInfo | jq -r .baseUrl
 ```
 
 The link is `<baseUrl>/secure/RapidBoard.jspa?rapidView=<id>`, which Jira redirects to the board
-in either kind of project. Without Jira, ask for the URL of the board the team uses (a Docket
-board, a GitHub project), or none.
+in either kind of project, and `boardName` is `Jira <board name>` ("Jira Web Board"): the pane's
+button reads "Open Jira Web Board". Without Jira, ask for the URL of the board the team uses (a
+Docket board, a GitHub project) and a short name for it ("Docket board"), or none.
 
 ## Step 5: Write it
 

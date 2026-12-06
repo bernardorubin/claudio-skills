@@ -4,7 +4,7 @@ import type { EngineInterface, Register, SessionContextUsage, SessionRateLimit }
 import type { BoardIssue, BoardPr, BoardSnap, Draft, Flash, UsageSnap, WaitingRow } from '../types'
 import { JIRA_FIELDS, JQL, REASON_LABEL, ageOf, groupWaiting, ownersFromRemotes, parseIssues, parsePrs, projectFor, repliedPrompt, waitingRowFromDraft } from './board'
 import type { BoardProject } from './board'
-import { clipboardScript, labelOf, mentionBlocks, splitDraft } from './slack-html'
+import { MENTION, clipboardScript, labelOf, mentionBlocks, splitDraft } from './slack-html'
 import { captionOf, lookOf, mascotOf, mascotPx, mascotSvg, moodOf, petColor, petFrame, signatureOf } from './pet'
 import type { Mascot } from './pet'
 import { MARKET_URL, isNewer, publishedVersion, updateNote } from './update-check'
@@ -157,7 +157,7 @@ const boardProject = async ($: EngineInterface): Promise<{ project: BoardProject
 
 const refreshBoard = async ($: EngineInterface) => {
   const { project, configured } = await boardProject($)
-  const { jiraInstance, githubOwners = [], boardUrl } = project
+  const { jiraInstance, githubOwners = [], boardUrl, boardName } = project
   const jira =
     jiraInstance === undefined
       ? Promise.reject(new Error(configured ? 'No tracker set for this project.' : 'No tracker yet: set this project up to see its tickets.'))
@@ -177,6 +177,7 @@ const refreshBoard = async ($: EngineInterface) => {
     jiraError: j.status === 'rejected' ? messageOf(j.reason) : null,
     githubError: g.status === 'rejected' ? messageOf(g.reason) : null,
     boardUrl: boardUrl ?? null,
+    boardName: boardName ?? null,
     configured,
     owners: githubOwners,
     at: await $.clock.now(),
@@ -248,11 +249,18 @@ const startBoard = async ($: EngineInterface) => {
 }
 
 // The buttons put a command in the prompt box; the engine has no call that submits one, so Enter runs it.
-const BOARD_COMMANDS = [
-  ['Wrap session', '/wrap-session'],
-  ['Handoff', '/handoff'],
-  ['Super-triage', '/super-triage'],
-  ['Standup', '/standup'],
+const SESSION_COMMANDS = [
+  ['🎁 Wrap session', '/wrap-session'],
+  ['🤝 Handoff', '/handoff'],
+  ['📝 Standup', '/standup'],
+  ['🧾 Session status', '/session-status'],
+] as const
+const TRIAGE_COMMANDS = [
+  ['All', '/super-triage'],
+  ['Slack', '/slack-triage'],
+  ['Inbox', '/inbox-triage'],
+  ['Figma', '/figma-triage'],
+  ['Vercel', '/vercel-triage'],
 ] as const
 
 // ── first run: point a new install at /vault-init ──
@@ -583,7 +591,7 @@ export const register: Register = (on, options) => {
       const { Box, Text, Button, Link } = $.ui.resolve(e)
       // a board saved by an older version of the mod (before a reload) lacks the newer fields
       const saved = await read($, board)
-      const snap = saved === null ? null : { ...saved, owners: saved.owners ?? [], configured: saved.configured ?? true, boardUrl: saved.boardUrl ?? null }
+      const snap = saved === null ? null : { ...saved, owners: saved.owners ?? [], configured: saved.configured ?? true, boardUrl: saved.boardUrl ?? null, boardName: saved.boardName ?? null }
       const rows = await read($, waiting)
       const shut = await read($, folded)
       const open = await read($, expanded)
@@ -592,6 +600,17 @@ export const register: Register = (on, options) => {
 
       const age = (since: number) => ageOf(since, now)
       const note = (text: string) => <Text color="text-muted">{text}</Text>
+      // @names in purple, as the Slack drafts pane shows them
+      const mentioned = (text: string) =>
+        text.split(MENTION).map((t, k) =>
+          k % 2 ? (
+            <Text key={`at-${k}`} color="merged">
+              {t}
+            </Text>
+          ) : (
+            t
+          ),
+        )
       // Each row is one button: closed it's one truncated line (the key never wraps), open it shows
       // the whole text, the details and the links.
       const row = (r: { id: string; label: string; tag?: string; title: string; right: string; details: JSX.Element[] }) => {
@@ -617,7 +636,7 @@ export const register: Register = (on, options) => {
                       {`${r.label} `}
                     </Text>,
                     <Text key="title" wrap={isOpen ? 'wrap' : 'truncate-end'} weight={isOpen ? 'medium' : 'regular'}>
-                      {r.title}
+                      {mentioned(r.title)}
                     </Text>,
                   ]}
                 </Button>
@@ -699,12 +718,14 @@ export const register: Register = (on, options) => {
                 🗂️ Board
               </Text>
               <Box gap={1}>
-                {snap.boardUrl !== null && <Button key="open-board" label="↗ Open board" onPress={() => void $.process.run(['open', snap.boardUrl ?? ''])} />}
+                {snap.boardUrl !== null && (
+                  <Button key="open-board" label={`↗ Open ${snap.boardName ?? 'board'}`} onPress={() => void $.process.run(['open', snap.boardUrl ?? ''])} />
+                )}
                 <Button key="refresh" label="↻ Refresh" plain dimColor onPress={() => void Promise.all([refreshBoard($), scanSent($)]).catch(() => undefined)} />
               </Box>
             </Box>
             <Text color="text-muted">
-              {inProgressCount} in progress, {waitingCount} waiting, {snap.toDo.length} to do
+              {inProgressCount} in progress, {waitingCount} blocked, {snap.toDo.length} to do
               {age(snap.at) === '' ? '' : `. Refreshed ${age(snap.at)} ago`}
             </Text>
             {!snap.configured && (
@@ -719,8 +740,14 @@ export const register: Register = (on, options) => {
               </Box>
             )}
             <Box gap={1} flexWrap="wrap">
-              {BOARD_COMMANDS.map(([label, command], i) => (
+              {SESSION_COMMANDS.map(([label, command], i) => (
                 <Button key={`cmd-${command}`} label={label} variant={i === 0 ? 'primary' : 'secondary'} onPress={() => void $.prompt.fill({ text: command, mode: 'replace' })} />
+              ))}
+            </Box>
+            <Box gap={1} flexWrap="wrap" alignItems="center">
+              <Text color="text-muted">Triage</Text>
+              {TRIAGE_COMMANDS.map(([label, command]) => (
+                <Button key={`cmd-${command}`} label={label} plain={command === '/super-triage' ? undefined : true} onPress={() => void $.prompt.fill({ text: command, mode: 'replace' })} />
               ))}
             </Box>
           </Box>
@@ -741,7 +768,7 @@ export const register: Register = (on, options) => {
             </Box>
           ))}
 
-          {section('waiting', '⏳', 'Waiting on', waitingCount, 'text-warning', () => (
+          {section('waiting', '🚧', 'Blocked', waitingCount, 'text-warning', () => (
             <Box flexDirection="column" gap={1}>
               {snap.githubError !== null && note(snap.githubError)}
               {groups.map(g => (
@@ -762,7 +789,7 @@ export const register: Register = (on, options) => {
                           ...(item.reason === 'reply'
                             ? [
                                 <Text key="whole" wrap="wrap">
-                                  {item.full}
+                                  {mentioned(item.full)}
                                 </Text>,
                               ]
                             : more(item.full).map((l, n) => (
@@ -787,7 +814,7 @@ export const register: Register = (on, options) => {
                   </Box>
                 </Box>
               ))}
-              {waitingCount === 0 && note('Nothing waiting on anyone.')}
+              {waitingCount === 0 && note('Nothing blocked on anyone.')}
             </Box>
           ))}
 

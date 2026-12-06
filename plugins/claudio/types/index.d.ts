@@ -16,6 +16,8 @@ export type BoardSnap = {
   githubError: string | null
   // the project's tracker board (the Jira board, a Docket board), opened by the pane's Open board button
   boardUrl: string | null
+  // what the Open button calls it: "Jira Web Board", "Docket board"
+  boardName: string | null
   // false until the folder has an entry in board.json; the pane then offers /board-setup
   configured: boolean
   // the GitHub owners the PRs came from (set, or read from the folder's git remotes)

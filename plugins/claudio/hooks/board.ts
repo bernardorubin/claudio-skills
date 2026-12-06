@@ -90,7 +90,7 @@ export const STALE_MS = 30 * 86_400_000
 
 // The project's board settings: the longest folder in `projects` that holds `cwd`, else the
 // file's top level (one project, as the first version wrote it).
-export type BoardProject = { jiraInstance?: string; githubOwners?: string[]; boardUrl?: string }
+export type BoardProject = { jiraInstance?: string; githubOwners?: string[]; boardUrl?: string; boardName?: string }
 export const projectFor = (config: { projects?: Record<string, BoardProject> } & BoardProject, cwd: string): BoardProject | null => {
   const folder = Object.keys(config.projects ?? {})
     .filter(f => cwd === f || cwd.startsWith(f.endsWith('/') ? f : `${f}/`))
