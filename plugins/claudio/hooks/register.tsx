@@ -2,7 +2,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, SessionContextUsage, SessionRateLimit } from 'claude-code'
 
 import type { BoardIssue, BoardPr, BoardSnap, Draft, Flash, RecentPerson, UsageSnap, WaitingRow } from '../types'
-import { JIRA_FIELDS, JQL, STALE_MS, TRACKER_LISTS, inWorkspace, mcpText, parseTrackerList, prLabel, ageOf, groupWaiting, mergePeople, ownersFromRemotes, reasonSummary, parseIssues, parsePrs, peopleOf, pickerPeople, projectFor, repliedPrompt, waitingRowFromDraft, workspaceOf } from './board'
+import { JIRA_FIELDS, JQL, STALE_MS, TRACKER_LISTS, hostOf, mcpText, workspaceKey, parseTrackerList, prLabel, ageOf, groupWaiting, mergePeople, ownersFromRemotes, reasonSummary, parseIssues, parsePrs, peopleOf, pickerPeople, projectFor, repliedPrompt, waitingRowFromDraft, workspaceOf } from './board'
 import type { BoardJiraMcp, BoardProject, BoardTracker, WaitingItem } from './board'
 import { MENTION, clipboardScript, labelOf, mentionBlocks, splitDraft } from './slack-html'
 import { captionOf, lookOf, mascotOf, mascotPx, mascotSvg, moodOf, petColor, petFrame, signatureOf } from './pet'
@@ -216,7 +216,8 @@ const refreshBoard = async ($: EngineInterface) => {
     return { lists: [], error: null }
   }
   const owners = githubOwners.flatMap(o => ['--owner', o])
-  const github = runCli($, ['gh', 'search', 'prs', '--author=@me', '--state=open', ...owners, '--limit', '50', '--json', 'number,title,url,isDraft,updatedAt,repository']).then(r =>
+  // a folder with no settings and no GitHub remote names no owners: show no PRs rather than every repo's
+  const github = !configured && githubOwners.length === 0 ? Promise.resolve([]) : runCli($, ['gh', 'search', 'prs', '--author=@me', '--state=open', ...owners, '--limit', '50', '--json', 'number,title,url,isDraft,updatedAt,repository']).then(r =>
     parsePrs(output(r, 'gh')),
   )
   const [t, g] = await Promise.all([tickets(), github.then(prs => ({ prs, error: null }), (e: unknown) => ({ prs: [], error: messageOf(e) }))])
@@ -241,56 +242,101 @@ const refreshBoard = async ($: EngineInterface) => {
   await update($, board, () => snap)
 }
 
-// Slack asks still waiting on a reply, in a file /slack-triage and /handle-slack edit too. `seen`
-// holds the sent drafts already read, since sent drafts move to the Trash after a day.
-type WaitingFile = { rows: WaitingRow[]; seen: string[]; people: RecentPerson[] }
-const waitingPath = async ($: EngineInterface) => `${await configDir($)}/waiting-on.json`
+// Slack asks still waiting on a reply, one file per Slack workspace
+// (~/.config/claudio/work-status/slack/<workspace>.json), so a project only ever reads its own
+// workspace's asks; a draft with no Slack link goes to unsorted.json, which only a project with no
+// workspace shows. seen.json is the one ledger of sent drafts already sorted, since sent drafts move
+// to the Trash after a day. /slack-triage and /handle-slack edit these files too.
+type AsksFile = { rows: WaitingRow[]; people: RecentPerson[] }
+const slackDir = async ($: EngineInterface) => `${await configDir($)}/work-status/slack`
 // No file yet is an empty one. A file that doesn't parse throws, so nothing overwrites it: that
 // includes an empty file, which is another writer mid-write as often as a broken one.
-const readWaiting = async ($: EngineInterface): Promise<WaitingFile> => {
-  const raw = await $.fs.read(await waitingPath($)).catch(() => null)
-  if (raw === null) return { rows: [], seen: [], people: [] }
-  let f: Partial<WaitingFile>
+const readJson = async ($: EngineInterface, path: string): Promise<Record<string, unknown> | null> => {
+  const raw = await $.fs.read(path).catch(() => null)
+  if (raw === null) return null
   try {
-    f = JSON.parse(raw) as Partial<WaitingFile>
+    return JSON.parse(raw) as Record<string, unknown>
   } catch {
-    throw new Error("waiting-on.json doesn't parse")
+    throw new Error(`${path.split('/').pop() ?? path} doesn't parse`)
   }
-  if (!Array.isArray(f.rows) || !Array.isArray(f.seen)) throw new Error('waiting-on.json has no rows or seen list')
-  return { rows: f.rows, seen: f.seen, people: Array.isArray(f.people) ? f.people : [] }
 }
-const writeWaiting = async ($: EngineInterface, f: WaitingFile) => {
-  await $.fs.write(await waitingPath($), `${JSON.stringify(f, null, 2)}\n`)
-  await update($, waiting, () => f.rows)
-  await update($, people, () => f.people)
+const readAsks = async ($: EngineInterface, key: string): Promise<AsksFile> => {
+  const f = await readJson($, `${await slackDir($)}/${key}.json`)
+  if (f === null) return { rows: [], people: [] }
+  if (!Array.isArray(f.rows)) throw new Error(`${key}.json has no rows list`)
+  return { rows: f.rows as WaitingRow[], people: Array.isArray(f.people) ? (f.people as RecentPerson[]) : [] }
+}
+const writeAsks = async ($: EngineInterface, key: string, f: AsksFile) => $.fs.write(`${await slackDir($)}/${key}.json`, `${JSON.stringify(f, null, 2)}\n`)
+const readSeen = async ($: EngineInterface): Promise<string[]> => {
+  const f = await readJson($, `${await slackDir($)}/seen.json`)
+  return f !== null && Array.isArray(f.seen) ? f.seen.filter((n): n is string => typeof n === 'string') : []
+}
+const writeSeen = async ($: EngineInterface, seen: string[]) => $.fs.write(`${await slackDir($)}/seen.json`, `${JSON.stringify({ seen }, null, 2)}\n`)
+
+// The open project's asks file: its Slack workspace's, or unsorted.json for a project that names none.
+const projectAsksKey = async ($: EngineInterface) => {
+  const raw = await $.fs.read(`${await configDir($)}/work-status.json`).catch(() => '')
+  try {
+    return workspaceKey(raw.trim() === '' ? null : (projectFor(JSON.parse(raw) as Parameters<typeof projectFor>[0], await $.session.cwd())?.slackWorkspace ?? null))
+  } catch {
+    return 'unsorted'
+  }
 }
 
-// New sent drafts become rows, and asks older than 30 days leave the file; a change another skill
-// made shows on the next pass. A draft that can't be read yet is tried again next time.
+// 6.2 kept every workspace's asks in one waiting-on.json; sort it into the per-workspace files once.
+const moveOldAsks = async ($: EngineInterface) => {
+  const old = `${await configDir($)}/waiting-on.json`
+  const f = await readJson($, old)
+  if (f === null) return
+  const rows = Array.isArray(f.rows) ? (f.rows as WaitingRow[]) : []
+  const folks = Array.isArray(f.people) ? (f.people as RecentPerson[]) : []
+  const keys = new Set([...rows.map(r => workspaceKey(hostOf(r.whereUrl))), ...folks.map(p => workspaceKey(p.workspace))])
+  for (const key of keys) {
+    const into = await readAsks($, key)
+    const ids = new Set(into.rows.map(r => r.id))
+    await writeAsks($, key, {
+      rows: [...into.rows, ...rows.filter(r => workspaceKey(hostOf(r.whereUrl)) === key && !ids.has(r.id))],
+      people: mergePeople(into.people, folks.filter(p => workspaceKey(p.workspace) === key)),
+    })
+  }
+  const seen = Array.isArray(f.seen) ? f.seen.filter((n): n is string => typeof n === 'string') : []
+  await writeSeen($, [...new Set([...(await readSeen($)), ...seen])])
+  await $.process.run(['mv', old, `${old}.moved`])
+}
+
+// New sent drafts go to their workspace's file, and the open project's asks older than 30 days
+// leave it; a change another skill made shows on the next pass. A draft that can't be read yet is
+// tried again next time.
 const scanSent = async ($: EngineInterface) => {
-  const f = await readWaiting($)
+  await moveOldAsks($)
+  const seen = await readSeen($)
   const dir = await sentDirOf($)
   const listed = await $.fs.list(dir).catch(() => null)
   const drafts = (listed ?? []).filter(x => x.kind === 'file' && x.name.endsWith('.md'))
-  const fresh = drafts.filter(x => !f.seen.includes(x.name))
-  const now = await $.clock.now()
-  const current = f.rows.filter(r => r.since <= 0 || now - r.since <= STALE_MS)
+  const fresh = drafts.filter(x => !seen.includes(x.name))
   const sent = (await Promise.all(fresh.map(async x => ({ x, md: await $.fs.read(`${dir}/${x.name}`).catch(() => null) })))).flatMap(s =>
     s.md === null ? [] : [{ x: s.x, md: s.md }],
   )
-  if (sent.length === 0 && current.length === f.rows.length) {
-    if (JSON.stringify(await read($, waiting)) !== JSON.stringify(f.rows)) await update($, waiting, () => f.rows)
-    if (JSON.stringify(await read($, people)) !== JSON.stringify(f.people)) await update($, people, () => f.people)
-    return
+  const byKey = new Map<string, typeof sent>()
+  for (const s of sent) byKey.set(workspaceKey(workspaceOf(s.md)), [...(byKey.get(workspaceKey(workspaceOf(s.md))) ?? []), s])
+  for (const [key, list] of byKey) {
+    const f = await readAsks($, key)
+    await writeAsks($, key, {
+      rows: [...f.rows, ...list.flatMap(({ x, md }) => waitingRowFromDraft(x.name, md, x.mtimeMs) ?? [])],
+      people: mergePeople(f.people, list.flatMap(({ x, md }) => peopleOf(x.name, md).map(name => ({ name, at: x.mtimeMs, workspace: workspaceOf(md) })))),
+    })
   }
   // seen keeps the drafts still in the folder, so it never forgets one that's there
   const names = new Set(drafts.map(x => x.name))
-  const seen = [...f.seen, ...sent.map(s => s.x.name)]
-  await writeWaiting($, {
-    rows: [...current, ...sent.flatMap(({ x, md }) => waitingRowFromDraft(x.name, md, x.mtimeMs) ?? [])],
-    seen: listed === null ? seen : seen.filter(n => names.has(n)),
-    people: mergePeople(f.people, sent.flatMap(({ x, md }) => peopleOf(x.name, md).map(name => ({ name, at: x.mtimeMs, workspace: workspaceOf(md) })))),
-  })
+  const nextSeen = [...seen, ...sent.map(s => s.x.name)].filter(n => listed === null || names.has(n))
+  if (JSON.stringify(nextSeen) !== JSON.stringify(seen)) await writeSeen($, nextSeen)
+  const key = await projectAsksKey($)
+  const mine = await readAsks($, key)
+  const now = await $.clock.now()
+  const current = mine.rows.filter(r => r.since <= 0 || now - r.since <= STALE_MS)
+  if (current.length !== mine.rows.length) await writeAsks($, key, { ...mine, rows: current })
+  if (JSON.stringify(await read($, waiting)) !== JSON.stringify(current)) await update($, waiting, () => current)
+  if (JSON.stringify(await read($, people)) !== JSON.stringify(mine.people)) await update($, people, () => mine.people)
 }
 
 // A scan whose failure shows on the Blocked tab, and clears once a scan reads the file again.
@@ -301,8 +347,11 @@ const scan = ($: EngineInterface) =>
   )
 
 const markAnswered = async ($: EngineInterface, id: string) => {
-  const f = await readWaiting($)
-  await writeWaiting($, { ...f, rows: f.rows.filter(r => r.id !== id) })
+  const key = await projectAsksKey($)
+  const f = await readAsks($, key)
+  const rows = f.rows.filter(r => r.id !== id)
+  await writeAsks($, key, { ...f, rows })
+  await update($, waiting, () => rows)
 }
 
 const toggleFold = async ($: EngineInterface, id: string) => {
@@ -868,12 +917,10 @@ export const register: Register = (on, options) => {
       }
       // a picker of the people you work with lately; a pick runs "<command> <name>", and
       // Someone else… puts the command in the prompt for the name to be typed
-      // the asks file is shared by every project: show the ones sent in this project's Slack workspace
-      const asks = rows.filter(r => inWorkspace(r.whereUrl, snap.slackWorkspace))
       const pickable = pickerPeople(
         snap,
         [...recent, ...unsent.flatMap(d => peopleOf(d.name, d.text).map(name => ({ name, at: d.mtimeMs, workspace: workspaceOf(d.text) })))],
-        asks,
+        rows,
       )
       const personPicker = (key: string, label: string, command: string) => (
         <Select
@@ -887,7 +934,7 @@ export const register: Register = (on, options) => {
       const working = new Set(snap.inProgress.map(i => i.key))
       const loosePrs = snap.prs.filter(p => p.isDraft && (p.ticket === null || !working.has(p.ticket)))
       // what blocks you (a reply, a review, a blocking ticket) apart from what you handed off
-      const groups = groupWaiting(snap, asks, now)
+      const groups = groupWaiting(snap, rows, now)
       const only = (keep: (reason: WaitingItem['reason']) => boolean) => groups.map(g => ({ ...g, items: g.items.filter(i => keep(i.reason)) })).filter(g => g.items.length > 0)
       const blockedGroups = only(reason => reason !== 'finish')
       const handedGroups = only(reason => reason === 'finish')
@@ -993,8 +1040,9 @@ export const register: Register = (on, options) => {
             {!snap.configured && (
               <Box flexDirection="column" gap={1} borderStyle="round" borderColor="border-accent" paddingX={1}>
                 <Text>
-                  This project isn't set up yet. For now this shows your PRs
-                  {snap.owners.length > 0 ? ` from ${snap.owners.join(', ')}` : ' from every repo'} and your Slack asks.
+                  {snap.owners.length > 0
+                    ? `This project isn't set up yet. For now this shows your PRs from ${snap.owners.join(', ')}; set it up to see its tickets and Slack asks.`
+                    : "This project isn't set up yet. Set it up to choose whose PRs, tickets and Slack asks to show."}
                 </Text>
                 <Box>
                   <Button key="setup" label="⚙️ Set up this project" variant="primary" onPress={() => run('/work-status-setup')} />
