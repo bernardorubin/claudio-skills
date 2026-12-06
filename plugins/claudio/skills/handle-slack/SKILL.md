@@ -70,11 +70,13 @@ recommended option first:
 
 ## Step 4: Clear the work-status row
 
-If this started from a `/work-status` row (`work-status row <id>` in the arguments), remove that row from
-`~/.config/claudio/waiting-on.json`. If it started from a name and the pane has a row from that
-person whose thread now has their reply, remove it too. The file is
-`{ "rows": [...], "seen": [...], "people": [...] }`: re-read it right before writing, remove only
-those rows by `id`, and leave everything else as it is on disk.
+If this started from a `/work-status` row (`work-status row <id>` in the arguments), remove that row
+from its Slack workspace's asks file, `~/.config/claudio/work-status/slack/<workspace>.json`
+(`<workspace>` is the first part of the row's Slack link host, `acme` for `acme.slack.com`;
+`unsorted.json` for an ask with no Slack link). If it started from a name and that file has a row
+from the person whose thread now has their reply, remove it too. The file is
+`{ "rows": [...], "people": [...] }`: re-read it right before writing, remove only those rows by
+`id`, and leave everything else as it is on disk. Never move a row to another workspace's file.
 
 ## Boundaries
 

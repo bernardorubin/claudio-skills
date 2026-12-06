@@ -1,7 +1,7 @@
 import { expect, mock, test } from 'claude-code/testing'
 
 import type { BoardSnap } from '../types'
-import { ageOf, groupWaiting, inWorkspace, mcpText, mergePeople, ownersFromRemotes, parseIssues, parsePrs, parseTrackerList, peopleOf, pickerPeople, placeOf, projectFor, waitingRowFromDraft, workspaceOf } from './board'
+import { ageOf, groupWaiting, hostOf, mcpText, mergePeople, ownersFromRemotes, parseIssues, parsePrs, parseTrackerList, peopleOf, pickerPeople, placeOf, projectFor, waitingRowFromDraft, workspaceKey, workspaceOf } from './board'
 
 const issue = (key: string, status: string, assignee: string | null, extra: object = {}) => ({
   key,
@@ -131,10 +131,13 @@ test('drops Slack asks older than 30 days, lists who the pickers offer, and pick
     { name: 'Kim', at: 8, workspace: 'other.slack.com' },
     { name: 'Dana', at: 7 },
   ]
-  expect(pickerPeople(snapFor('acme-grid'), drafted, [])).toEqual(['Ana', 'Sam Lee', 'Dana', 'Maya']) // newest first; Kim is another workspace
-  expect(pickerPeople(snapFor(null), drafted, [])).toContain('Kim')
+  // strictly the project's workspace: Kim is another workspace's and Dana's has no workspace
+  expect(pickerPeople(snapFor('acme-grid'), drafted, [])).toEqual(['Ana', 'Sam Lee', 'Maya'])
+  expect(pickerPeople(snapFor(null), drafted, [])).toEqual(['Ana', 'Dana', 'Maya'])
   // an ask shows only in the project whose Slack workspace it went to; one with no Slack link shows everywhere
-  expect([inWorkspace('https://acme-grid.enterprise.slack.com/archives/C1/p1', 'acme-grid'), inWorkspace('https://acme-grid.enterprise.slack.com/team/U1', 'other'), inWorkspace('', 'other'), inWorkspace('https://acme-grid.enterprise.slack.com/archives/C1/p1', null)]).toEqual([true, false, true, true])
+  // an ask's file is its workspace's: the host's first part, or unsorted with no Slack link
+  expect([workspaceKey('acme-grid.enterprise.slack.com'), workspaceKey('acme-grid'), workspaceKey(undefined), workspaceKey(hostOf('https://x.test/p1'))]).toEqual(['acme-grid', 'acme-grid', 'unsorted', 'unsorted'])
+  expect(hostOf('https://acme-grid.enterprise.slack.com/team/U1')).toBe('acme-grid.enterprise.slack.com')
   expect(workspaceOf('---\npost_in: [#eng](https://acme-grid.enterprise.slack.com/archives/C1/p1)\n---\nhi')).toBe('acme-grid.enterprise.slack.com')
   expect(mergePeople([{ name: 'Sam', at: 1 }, { name: 'Ana', at: 2 }], [{ name: 'Sam Lee', at: 3 }, { name: 'Ana', at: 1 }])).toEqual([
     { name: 'Sam Lee', at: 3 },
@@ -159,7 +162,7 @@ const ASK = '---\npost_in: [#eng thread](https://x.slack.com/archives/C1/p1)\nta
 test('the pane lists work in progress, what waits on whom and what is next, and its buttons run their commands', async ($, on) => {
   mock.clock(on, { now: Date.parse('2026-12-05T20:00:00Z') })
   const files = new Map<string, string>([
-    ['/Users/test/.config/claudio/work-status.json', JSON.stringify({ projects: { '/Users/test': { jiraInstance: 'acme', githubOwners: ['acme'], boardUrl: 'https://acme.atlassian.net/jira/board/1', boardName: 'Jira Web Board' } } })],
+    ['/Users/test/.config/claudio/work-status.json', JSON.stringify({ projects: { '/Users/test': { jiraInstance: 'acme', githubOwners: ['acme'], slackWorkspace: 'x', boardUrl: 'https://acme.atlassian.net/jira/board/1', boardName: 'Jira Web Board' } } })],
     [`${SENT}/sam-1205-1143.md`, ASK],
   ])
   const filled: string[] = []
@@ -275,7 +278,7 @@ test('the pane lists work in progress, what waits on whom and what is next, and 
   filled.length = 0
   await opened.unmount()
   const ui = await $.ui.mount({ plugin: 'claudio', surface: 'desktop', ...PANE })
-  expect(JSON.parse(files.get('/Users/test/.config/claudio/waiting-on.json') ?? '{}').seen).toEqual(['sam-1205-1143.md'])
+  expect(JSON.parse(files.get('/Users/test/.config/claudio/work-status/slack/seen.json') ?? '{}').seen).toEqual(['sam-1205-1143.md'])
 
   await ui.press({ key: 'cmd-/wrap-session' })
   expect(filled).toEqual(['/wrap-session'])
@@ -302,7 +305,7 @@ test('the pane lists work in progress, what waits on whom and what is next, and 
   expect(filled[1]).toBe('/handle-slack Sam Lee: reply to my ask "@Sam can you check the deploy?" https://x.slack.com/archives/C1/p1 (work-status row sam-1205-1143.md)')
   await ui3.press({ key: 'dismiss-sam-1205-1143.md' })
   for (let i = 0; i < 20; i++) await Promise.resolve()
-  expect(JSON.parse(files.get('/Users/test/.config/claudio/waiting-on.json') ?? '{}').rows).toEqual([])
+  expect(JSON.parse(files.get('/Users/test/.config/claudio/work-status/slack/x.json') ?? '{}').rows).toEqual([])
   await ui3.unmount()
 })
 
@@ -538,4 +541,148 @@ test('no tracker is a choice, and a broken asks file shows on Blocked instead of
   const progress = await $.ui.mount({ plugin: 'claudio', surface: 'desktop', ...PANE })
   expect((await progress.find({ type: 'Text', text: 'No tracker set up.' }))?.props.color).toBe('inactive')
   await progress.unmount()
+})
+
+test('no spillover: each project sees only its own Slack asks, people and PRs', async ($, on) => {
+  mock.clock(on, { now: Date.parse('2026-12-05T20:00:00Z') })
+  const config = {
+    projects: {
+      '/Users/test/alpha': { githubOwners: ['alpha-org'], slackWorkspace: 'alpha' },
+      '/Users/test/beta': { githubOwners: ['beta-org'], slackWorkspace: 'beta' },
+    },
+  }
+  const draft = (host: string, who: string, ask: string) => `---\npost_in: [#eng thread](https://${host}/archives/C1/p1)\ntag: [${who}](https://${host}/team/U1)\n---\n@${who} ${ask}?`
+  const drafts: Record<string, string> = {
+    'ari-1205-1000.md': draft('alpha.slack.com', 'Ari', 'can you check the alpha deploy'),
+    'bo-1205-1001.md': draft('beta.enterprise.slack.com', 'Bo', 'can you check the beta deploy'),
+    'cy-1205-1002.md': 'Cy, can you check the unlinked thing?',
+  }
+  const files = new Map<string, string>([['/Users/test/.config/claudio/work-status.json', JSON.stringify(config)]])
+  for (const [name, md] of Object.entries(drafts)) files.set(`${SENT}/${name}`, md)
+  let cwd = '/Users/test/alpha'
+  const runs: string[][] = []
+  on('env.get', ($, e) => ({ value: e.name === 'HOME' ? '/Users/test' : undefined }))
+  on('fs.read', ($, e) => (files.has(e.path) ? { value: files.get(e.path) ?? '' } : { deny: 'ENOENT' }))
+  on('fs.write', ($, e) => {
+    files.set(e.path, e.text)
+    return { value: undefined }
+  })
+  on('fs.list', ($, e) => ({ value: e.path === SENT ? Object.keys(drafts).map(name => ({ name, kind: 'file' as const, size: 10, mtimeMs: Date.parse('2026-12-05T10:00:00Z'), isLink: false })) : [] }))
+  on('session.cwd', () => ({ value: cwd }))
+  on('process.run', ($, e) => {
+    runs.push([...e.argv])
+    if (e.argv[0] === 'git') return { value: { exitCode: 128, stdout: '', stderr: 'not a git repository', isStdoutTruncated: false, isStderrTruncated: false } }
+    if (e.argv[0] === 'gh') return ok(JSON.stringify(e.argv.includes('alpha-org') ? [pr('alpha-org/web', 1, 'Alpha change')] : e.argv.includes('beta-org') ? [pr('beta-org/web', 2, 'Beta change')] : [pr('other/web', 3, 'Someone else entirely')]))
+    return ok('')
+  })
+  on('prompt.fill', () => ({ isFilled: true }))
+  on('command.run', () => ({ text: '' }))
+  on('ui.open', () => ({ value: { isPlaced: true as const } }))
+  on('ui.toast', () => ({ value: undefined }))
+  on('store.get', ($, e) => ({ value: e.key === 'workStatusTab' ? 'waiting' : undefined }))
+  on('store.set', () => ({ value: undefined }))
+  on('store.delete', () => ({ value: undefined }))
+  on('command.register', ($, e) => ({ value: { command: e.name } }))
+  on('session.start', () => ({ cwd }))
+  on('ui.render', ($, e) => {
+    const { Box } = $.ui.resolve(e)
+    return <Box key="engine" />
+  })
+  const settle = async () => {
+    for (let i = 0; i < 500 && !runs.some(r => r[0] === 'gh'); i++) await Promise.resolve()
+    for (let i = 0; i < 300; i++) await Promise.resolve()
+  }
+  const ASKS = ['@Ari can you check the alpha deploy?', '@Bo can you check the beta deploy?', 'Cy, can you check the unlinked thing?']
+  const texts = async () => {
+    const ui = await $.ui.mount({ plugin: 'claudio', surface: 'desktop', ...PANE })
+    const shown: string[] = []
+    for (const text of ASKS) if ((await ui.find({ type: 'Text', text })) !== undefined) shown.push(text)
+    const links = (await ui.findAll({ type: 'Link' })).map(l => String(l.props.label))
+    const pickers = ((await ui.find({ key: 'handle-who' }))?.props.options as { value: string }[]).map(o => o.value)
+    await ui.unmount()
+    return { all: shown.join(' | '), links, pickers }
+  }
+
+  await $.session.start({ cwd, surface: 'desktop', isInteractive: true })
+  await settle()
+  // each draft is filed under its own workspace; the unlinked one under unsorted
+  expect(JSON.parse(files.get('/Users/test/.config/claudio/work-status/slack/alpha.json') ?? '{}').rows.map((r: { id: string }) => r.id)).toEqual(['ari-1205-1000.md'])
+  expect(JSON.parse(files.get('/Users/test/.config/claudio/work-status/slack/beta.json') ?? '{}').rows.map((r: { id: string }) => r.id)).toEqual(['bo-1205-1001.md'])
+  expect(JSON.parse(files.get('/Users/test/.config/claudio/work-status/slack/unsorted.json') ?? '{}').rows.map((r: { id: string }) => r.id)).toEqual(['cy-1205-1002.md'])
+
+  const alpha = await texts()
+  expect(alpha.all).toContain('can you check the alpha deploy')
+  expect(alpha.all).not.toContain('beta deploy')
+  expect(alpha.all).not.toContain('unlinked thing')
+  expect(alpha.pickers).toContain('Ari')
+  expect(alpha.pickers).not.toContain('Bo')
+  expect(alpha.pickers).not.toContain('Cy')
+  expect(alpha.links).not.toContain('web#2')
+
+  // the same session in the other project: only beta's
+  cwd = '/Users/test/beta'
+  runs.length = 0
+  const ui = await $.ui.mount({ plugin: 'claudio', surface: 'desktop', ...PANE })
+  await ui.press({ key: 'refresh' })
+  await ui.unmount()
+  await settle()
+  const beta = await texts()
+  expect(beta.all).toContain('can you check the beta deploy')
+  expect(beta.all).not.toContain('alpha deploy')
+  expect(beta.pickers).toContain('Bo')
+  expect(beta.pickers).not.toContain('Ari')
+  expect(beta.links).toContain('web#2')
+  expect(beta.links).not.toContain('web#1')
+
+  // a folder with no settings and no git remote: no PRs from every repo, no other workspace's asks
+  cwd = '/Users/test/elsewhere'
+  runs.length = 0
+  const ui2 = await $.ui.mount({ plugin: 'claudio', surface: 'desktop', ...PANE })
+  await ui2.press({ key: 'refresh' })
+  await ui2.unmount()
+  for (let i = 0; i < 300; i++) await Promise.resolve()
+  expect(runs.some(r => r[0] === 'gh')).toBe(false)
+  const elsewhere = await texts()
+  expect(elsewhere.all).not.toContain('alpha deploy')
+  expect(elsewhere.all).not.toContain('beta deploy')
+  expect(elsewhere.links).not.toContain('web#3')
+})
+
+test('the 6.2 asks file is sorted into the per-workspace files once', async ($, on) => {
+  mock.clock(on, { now: Date.parse('2026-12-05T20:00:00Z') })
+  const old = { rows: [{ id: 'a.md', who: 'Ari', what: 'q?', text: 'q?', where: '#eng', whereUrl: 'https://alpha.slack.com/archives/C1/p1', since: Date.parse('2026-12-05T10:00:00Z') }, { id: 'c.md', who: 'Cy', what: 'q?', text: 'q?', where: '', whereUrl: '', since: Date.parse('2026-12-05T10:00:00Z') }], seen: ['a.md', 'c.md'], people: [{ name: 'Ari', at: 1, workspace: 'alpha.slack.com' }] }
+  const files = new Map<string, string>([['/Users/test/.config/claudio/waiting-on.json', JSON.stringify(old)]])
+  const runs: string[][] = []
+  on('env.get', ($, e) => ({ value: e.name === 'HOME' ? '/Users/test' : undefined }))
+  on('fs.read', ($, e) => (files.has(e.path) ? { value: files.get(e.path) ?? '' } : { deny: 'ENOENT' }))
+  on('fs.write', ($, e) => {
+    files.set(e.path, e.text)
+    return { value: undefined }
+  })
+  on('fs.list', () => ({ deny: 'ENOENT' }))
+  on('session.cwd', () => ({ value: '/Users/test/alpha' }))
+  on('process.run', ($, e) => {
+    runs.push([...e.argv])
+    if (e.argv[0] === 'mv') files.delete('/Users/test/.config/claudio/waiting-on.json')
+    return ok('[]')
+  })
+  on('prompt.fill', () => ({ isFilled: true }))
+  on('command.run', () => ({ text: '' }))
+  on('ui.open', () => ({ value: { isPlaced: true as const } }))
+  on('ui.toast', () => ({ value: undefined }))
+  on('store.get', () => ({ value: undefined }))
+  on('store.set', () => ({ value: undefined }))
+  on('store.delete', () => ({ value: undefined }))
+  on('command.register', ($, e) => ({ value: { command: e.name } }))
+  on('session.start', () => ({ cwd: '/Users/test/alpha' }))
+  on('ui.render', ($, e) => {
+    const { Box } = $.ui.resolve(e)
+    return <Box key="engine" />
+  })
+  await $.session.start({ cwd: '/Users/test/alpha', surface: 'desktop', isInteractive: false })
+  for (let i = 0; i < 400; i++) await Promise.resolve()
+  expect(JSON.parse(files.get('/Users/test/.config/claudio/work-status/slack/alpha.json') ?? '{}')).toMatchObject({ rows: [{ id: 'a.md' }], people: [{ name: 'Ari' }] })
+  expect(JSON.parse(files.get('/Users/test/.config/claudio/work-status/slack/unsorted.json') ?? '{}').rows.map((r: { id: string }) => r.id)).toEqual(['c.md'])
+  expect(JSON.parse(files.get('/Users/test/.config/claudio/work-status/slack/seen.json') ?? '{}').seen).toEqual(['a.md', 'c.md'])
+  expect(runs).toContainEqual(['mv', '/Users/test/.config/claudio/waiting-on.json', '/Users/test/.config/claudio/waiting-on.json.moved'])
 })

@@ -183,24 +183,24 @@ export const workspaceOf = (md: string) => {
   return url === undefined ? undefined : new URL(url).host
 }
 
-// Whether a Slack link is in this project's workspace: every link is when the project names none,
-// and so is an ask with no Slack link (nothing says where it went).
-export const inWorkspace = (url: string, workspace: string | null) => {
-  if (workspace === null || !/^https:\/\/[^/]*slack\.com\//.test(url)) return true
-  return new URL(url).host.includes(workspace)
-}
+// The key of a Slack workspace's asks file: the first part of its host ("acme-grid" for
+// acme-grid.enterprise.slack.com, or the setting `acme-grid`), and "unsorted" when nothing says
+// which workspace (a draft with no Slack link, a project that names none).
+export const workspaceKey = (host: string | null | undefined) => (host ?? '').split('.')[0]?.toLowerCase() || 'unsorted'
+export const hostOf = (url: string) => (/^https:\/\/([^/]*slack\.com)\//.exec(url)?.[1] ?? undefined)
 
 // Who the pane's person pickers offer, newest first: people from your drafts in this project's
-// workspace (all of them when it names none; a draft with no Slack link counts for every project),
-// whoever holds a ticket you handed off, whoever you wait on in Slack, and the project's own list.
+// workspace, whoever holds a ticket you handed off, whoever you wait on in Slack, and the project's
+// own list.
 export const pickerPeople = (
   snap: BoardSnap,
   drafted: readonly RecentPerson[],
   rows: readonly WaitingRow[],
   max = 12,
 ): string[] => {
-  const ws = snap.slackWorkspace
-  const inWorkspace = drafted.filter(p => ws === null || p.workspace === undefined || p.workspace.includes(ws))
+  // strictly this workspace's people: someone with no known workspace shows only where none is set
+  const ws = workspaceKey(snap.slackWorkspace)
+  const inWorkspace = drafted.filter(p => workspaceKey(p.workspace) === ws)
   return mergePeople(
     [
       ...inWorkspace,
