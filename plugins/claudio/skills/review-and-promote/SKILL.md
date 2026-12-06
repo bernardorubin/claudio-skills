@@ -17,8 +17,20 @@ ladder, and who the teammate is.
 
 ## Step 1: Find what they sent
 
-- **A name or a Slack link**: read their latest message to the user (as `handle-slack` Step 1 does)
-  and take the PRs and tickets it names.
+- **A name** (what the `/board` pane's Review & promote picker passes): look in this order and stop
+  at the first that names work.
+  1. **Slack**: their latest messages to the user (DM and mentions, last 3 days, as `handle-slack`
+     Step 1 does), for the PRs and tickets they say are ready.
+  2. **Jira**: their tickets waiting on review, through `jira-cli`:
+     `assignee = "<their accountId>" AND status in ("Ready for Review", "In Review", "Code Review") ORDER BY updated DESC`
+     (adapt the status names to the project's workflow; look the accountId up with
+     `/rest/api/3/user/search`), and each ticket's PRs.
+  3. **GitHub**: their open PRs in the project's repos, newest first
+     (`gh search prs --author <their login> --state open --owner <owner>`), preferring ones that
+     request the user's review.
+
+  Say which source it came from. If none names anything, say so and ask for the PR or ticket.
+- **A Slack link**: read that message and take the PRs and tickets it names.
 - **A ticket**: find its PRs (`gh pr list --search <KEY> --state open`, in the repos the CLAUDE.md lists).
 - Read each PR (`gh pr view <n> -R <owner/repo>`, always with `-R`) and its ticket's acceptance
   criteria. Note CI state with `gh pr checks <n> -R <owner/repo>`.

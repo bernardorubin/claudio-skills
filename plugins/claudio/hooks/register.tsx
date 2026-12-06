@@ -2,8 +2,8 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, SessionContextUsage, SessionRateLimit } from 'claude-code'
 
 import type { BoardIssue, BoardPr, BoardSnap, Draft, Flash, RecentPerson, UsageSnap, WaitingRow } from '../types'
-import { JIRA_FIELDS, JQL, REASON_LABEL, ageOf, groupWaiting, mergePeople, ownersFromRemotes, parseIssues, parsePrs, peopleOf, projectFor, repliedPrompt, waitingRowFromDraft } from './board'
-import type { BoardProject } from './board'
+import { JIRA_FIELDS, JQL, REASON_LABEL, ageOf, groupWaiting, mergePeople, ownersFromRemotes, reasonSummary, parseIssues, parsePrs, peopleOf, pickerPeople, projectFor, repliedPrompt, waitingRowFromDraft, workspaceOf } from './board'
+import type { BoardProject, WaitingItem } from './board'
 import { MENTION, clipboardScript, labelOf, mentionBlocks, splitDraft } from './slack-html'
 import { captionOf, lookOf, mascotOf, mascotPx, mascotSvg, moodOf, petColor, petFrame, signatureOf } from './pet'
 import type { Mascot } from './pet'
@@ -159,7 +159,7 @@ const boardProject = async ($: EngineInterface): Promise<{ project: BoardProject
 
 const refreshBoard = async ($: EngineInterface) => {
   const { project, configured } = await boardProject($)
-  const { jiraInstance, githubOwners = [], boardUrl, boardName } = project
+  const { jiraInstance, githubOwners = [], boardUrl, boardName, slackWorkspace, people: listed = [] } = project
   const jira =
     jiraInstance === undefined
       ? Promise.reject(new Error(configured ? 'No tracker set for this project.' : 'No tracker yet: set this project up to see its tickets.'))
@@ -180,6 +180,8 @@ const refreshBoard = async ($: EngineInterface) => {
     githubError: g.status === 'rejected' ? messageOf(g.reason) : null,
     boardUrl: boardUrl ?? null,
     boardName: boardName ?? null,
+    slackWorkspace: slackWorkspace ?? null,
+    people: listed,
     configured,
     owners: githubOwners,
     at: await $.clock.now(),
@@ -222,7 +224,7 @@ const scanSent = async ($: EngineInterface) => {
   await writeWaiting($, {
     rows: [...f.rows, ...rows.filter((r): r is WaitingRow => r !== null)],
     seen: [...f.seen, ...fresh.map(x => x.name)].slice(-500),
-    people: mergePeople(f.people ?? [], sent.flatMap(({ x, md }) => peopleOf(x.name, md).map(name => ({ name, at: x.mtimeMs })))),
+    people: mergePeople(f.people ?? [], sent.flatMap(({ x, md }) => peopleOf(x.name, md).map(name => ({ name, at: x.mtimeMs, workspace: workspaceOf(md) })))),
   })
 }
 
@@ -256,10 +258,6 @@ const startBoard = async ($: EngineInterface) => {
 
 // The buttons put a command in the prompt box; the engine has no call that submits one, so Enter runs it.
 // Each row of buttons is a group: the work in front of you, the session, then triage.
-const WORK_COMMANDS = [
-  ['🚀 Ship it', '/shipit'],
-  ['🔍 Review & promote', '/review-and-promote '],
-] as const
 const SOMEONE_ELSE = '__someone_else__'
 const SESSION_COMMANDS = [
   ['🎁 Wrap session', '/wrap-session'],
@@ -269,7 +267,7 @@ const SESSION_COMMANDS = [
   ['📊 Weekly summary', '/weekly-summary'],
 ] as const
 const TRIAGE_COMMANDS = [
-  ['All', '/super-triage'],
+  ['Everything', '/super-triage'],
   ['Slack', '/slack-triage'],
   ['Inbox', '/inbox-triage'],
   ['Figma', '/figma-triage'],
@@ -604,7 +602,10 @@ export const register: Register = (on, options) => {
       const { Box, Text, Button, Link, Select } = $.ui.resolve(e)
       // a board saved by an older version of the mod (before a reload) lacks the newer fields
       const saved = await read($, board)
-      const snap = saved === null ? null : { ...saved, owners: saved.owners ?? [], configured: saved.configured ?? true, boardUrl: saved.boardUrl ?? null, boardName: saved.boardName ?? null }
+      const snap =
+        saved === null
+          ? null
+          : { ...saved, owners: saved.owners ?? [], configured: saved.configured ?? true, boardUrl: saved.boardUrl ?? null, boardName: saved.boardName ?? null, slackWorkspace: saved.slackWorkspace ?? null, people: saved.people ?? [] }
       const rows = await read($, waiting)
       const shut = await read($, folded)
       const open = await read($, expanded)
@@ -722,6 +723,48 @@ export const register: Register = (on, options) => {
           ],
         })
 
+      const waitingDetails = (person: string, item: WaitingItem): JSX.Element[] =>
+        item.reason === 'reply'
+          ? [
+              <Text key="whole" wrap="wrap">
+                {mentioned(item.full)}
+              </Text>,
+              bar(`wait-${item.rowId}`, {
+                ...(item.url === '' ? {} : { open: ['Slack', item.url] as [string, string] }),
+                extra: [
+                  <Button key={`replied-${item.rowId}`} label="💬 They replied" variant="primary" onPress={() => fill(repliedPrompt(person, item))} />,
+                  <Button key={`dismiss-${item.rowId}`} label="✕ Dismiss" plain dimColor onPress={() => void markAnswered($, item.rowId ?? '')} />,
+                ],
+              }),
+            ]
+          : [
+              bar(`wait-${item.url}`, {
+                meta: more(item.full).join(', '),
+                ...(item.url === '' ? {} : { open: [item.reason === 'review' ? 'GitHub' : 'Jira', item.url] as [string, string] }),
+                commands:
+                  item.reason === 'review'
+                    ? [['🔁 Review cycle', `/review-cycle ${item.url}`]]
+                    : [],
+              }),
+            ]
+
+      // a picker of the people you work with lately; a pick puts "<command> <name>" in the prompt,
+      // Someone else… leaves the name to type
+      const pickable = pickerPeople(
+        snap,
+        [...recent, ...unsent.flatMap(d => peopleOf(d.name, d.text).map(name => ({ name, at: d.mtimeMs, workspace: workspaceOf(d.text) })))],
+        rows,
+      )
+      const personPicker = (key: string, label: string, command: string) => (
+        <Select
+          key={key}
+          label={label}
+          value=""
+          options={[{ value: '', label: 'pick someone' }, ...pickable.map(name => ({ value: name, label: name })), { value: SOMEONE_ELSE, label: 'Someone else…' }]}
+          onSelect={value => value !== '' && fill(value === SOMEONE_ELSE ? `${command} ` : `${command} ${value}`)}
+        />
+      )
+
       const working = new Set(snap.inProgress.map(i => i.key))
       const loosePrs = snap.prs.filter(p => p.isDraft && (p.ticket === null || !working.has(p.ticket)))
       const groups = groupWaiting(snap, rows, now)
@@ -775,25 +818,9 @@ export const register: Register = (on, options) => {
               </Box>
             )}
             <Box gap={1} flexWrap="wrap">
-              {WORK_COMMANDS.map(([label, command], i) => (
-                <Button key={`cmd-${command.trim()}`} label={label} variant={i === 0 ? 'primary' : 'secondary'} onPress={() => fill(command)} />
-              ))}
-              {/* the people you messaged lately (sent and unsent drafts), newest first; or type a name */}
-              <Select
-                key="handle-who"
-                label="💬 Handle a message from"
-                value=""
-                options={[
-                  { value: '', label: 'pick someone' },
-                  ...mergePeople(
-                    recent,
-                    unsent.flatMap(d => peopleOf(d.name, d.text).map(name => ({ name, at: d.mtimeMs }))),
-                    12,
-                  ).map(p => ({ value: p.name, label: p.name })),
-                  { value: SOMEONE_ELSE, label: 'Someone else…' },
-                ]}
-                onSelect={value => value !== '' && fill(value === SOMEONE_ELSE ? '/handle-slack ' : `/handle-slack ${value}`)}
-              />
+              <Button key="cmd-/shipit" label="🚀 Ship it" variant="primary" onPress={() => fill('/shipit')} />
+              {personPicker('review-who', '🔍 Review & promote', '/review-and-promote')}
+              {personPicker('handle-who', '💬 Handle a message from', '/handle-slack')}
             </Box>
             <Box gap={1} flexWrap="wrap">
               {SESSION_COMMANDS.map(([label, command], i) => (
@@ -801,10 +828,13 @@ export const register: Register = (on, options) => {
               ))}
             </Box>
             <Box gap={1} flexWrap="wrap" alignItems="center">
-              <Text color="text-muted">Triage</Text>
-              {TRIAGE_COMMANDS.map(([label, command]) => (
-                <Button key={`cmd-${command}`} label={label} plain={command === '/super-triage' ? undefined : true} onPress={() => void $.prompt.fill({ text: command, mode: 'replace' })} />
-              ))}
+              <Select
+                key="triage"
+                label="🧭 Triage"
+                value=""
+                options={[{ value: '', label: 'pick what to check' }, ...TRIAGE_COMMANDS.map(([label, command]) => ({ value: command, label }))]}
+                onSelect={value => value !== '' && fill(value)}
+              />
             </Box>
           </Box>
 
@@ -827,50 +857,42 @@ export const register: Register = (on, options) => {
           {section('waiting', '🚧', 'Blocked', waitingCount, 'text-warning', () => (
             <Box flexDirection="column" gap={1}>
               {snap.githubError !== null && note(snap.githubError)}
-              {groups.map(g => (
-                <Box key={`who-${g.person}`} flexDirection="column">
-                  <Text weight="semibold" color="text-warning" wrap="truncate-end">
-                    {g.person}
-                  </Text>
-                  <Box flexDirection="column" borderStyle="round" borderColor="border" paddingX={1}>
-                    {g.items.map(item =>
-                      row({
-                        id: `wait-${item.rowId ?? item.url ?? item.label}`,
-                        tag: REASON_LABEL[item.reason],
-                        label: item.label,
-                        title: item.detail,
-                        right: age(item.since),
-                        details:
-                          item.reason === 'reply'
-                            ? [
-                                <Text key="whole" wrap="wrap">
-                                  {mentioned(item.full)}
-                                </Text>,
-                                bar(`wait-${item.rowId}`, {
-                                  ...(item.url === '' ? {} : { open: ['Slack', item.url] as [string, string] }),
-                                  extra: [
-                                    <Button key={`replied-${item.rowId}`} label="💬 They replied" variant="primary" onPress={() => fill(repliedPrompt(g.person, item))} />,
-                                    <Button key={`dismiss-${item.rowId}`} label="✕ Dismiss" plain dimColor onPress={() => void markAnswered($, item.rowId ?? '')} />,
-                                  ],
-                                }),
-                              ]
-                            : [
-                                bar(`wait-${item.url}`, {
-                                  meta: more(item.full).join(', '),
-                                  ...(item.url === '' ? {} : { open: [item.reason === 'review' ? 'GitHub' : 'Jira', item.url] as [string, string] }),
-                                  commands:
-                                    item.reason === 'review'
-                                      ? [['🔁 Review cycle', `/review-cycle ${item.url}`]]
-                                      : item.reason === 'finish'
-                                        ? [['🔍 Review & promote', `/review-and-promote ${item.label}`]]
-                                        : [],
-                                }),
-                              ],
-                      }),
+              {groups.map(g => {
+                const id = `who:${g.person}`
+                const mixed = new Set(g.items.map(i => i.reason)).size > 1
+                const all = open.includes(`more:${g.person}`)
+                const shown = all ? g.items : g.items.slice(0, 5)
+                return (
+                  <Box key={`who-${g.person}`} flexDirection="column">
+                    <Box gap={1} alignItems="center">
+                      <Button key={`fold-${id}`} label={shut.includes(id) ? '▸' : '▾'} plain dimColor onPress={() => void toggleFold($, id)} />
+                      <Text weight="semibold" color="text-warning" wrap="truncate-end">
+                        {g.person}
+                      </Text>
+                      <Text size="caption" color="text-muted">
+                        {reasonSummary(g.items)}
+                      </Text>
+                    </Box>
+                    {!shut.includes(id) && (
+                      <Box flexDirection="column" borderStyle="round" borderColor="border" paddingX={1}>
+                        {shown.map(item =>
+                          row({
+                            id: `wait-${item.rowId ?? item.url ?? item.label}`,
+                            ...(mixed ? { tag: REASON_LABEL[item.reason] } : {}),
+                            label: item.label,
+                            title: item.detail,
+                            right: age(item.since),
+                            details: waitingDetails(g.person, item),
+                          }),
+                        )}
+                        {g.items.length > shown.length && (
+                          <Button key={`more-${g.person}`} label={`Show all ${g.items.length}`} plain dimColor onPress={() => void toggleOpen($, `more:${g.person}`)} />
+                        )}
+                      </Box>
                     )}
                   </Box>
-                </Box>
-              ))}
+                )
+              })}
               {waitingCount === 0 && note('Nothing blocked on anyone.')}
             </Box>
           ))}

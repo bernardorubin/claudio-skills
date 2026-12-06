@@ -18,6 +18,9 @@ export type BoardSnap = {
   boardUrl: string | null
   // what the Open button calls it: "Jira Web Board", "Docket board"
   boardName: string | null
+  // the project's Slack workspace (part of its host, like "grid-happyring") and the people it always lists
+  slackWorkspace: string | null
+  people: string[]
   // false until the folder has an entry in board.json; the pane then offers /board-setup
   configured: boolean
   // the GitHub owners the PRs came from (set, or read from the folder's git remotes)
@@ -25,7 +28,7 @@ export type BoardSnap = {
   at: number
 }
 // Someone the user messaged, for the board's "Handle a message" picker, newest first.
-export type RecentPerson = { name: string; at: number }
+export type RecentPerson = { name: string; at: number; workspace?: string }
 
 // A sent Slack draft still waiting on a reply; /slack-triage drops it once answered.
 // `what` is the message's first line; `text` the whole message (rows from before 5.5 lack it).

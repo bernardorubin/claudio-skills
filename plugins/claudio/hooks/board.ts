@@ -90,7 +90,7 @@ export const STALE_MS = 30 * 86_400_000
 
 // The project's board settings: the longest folder in `projects` that holds `cwd`, else the
 // file's top level (one project, as the first version wrote it).
-export type BoardProject = { jiraInstance?: string; githubOwners?: string[]; boardUrl?: string; boardName?: string }
+export type BoardProject = { jiraInstance?: string; githubOwners?: string[]; boardUrl?: string; boardName?: string; slackWorkspace?: string; people?: string[] }
 export const projectFor = (config: { projects?: Record<string, BoardProject> } & BoardProject, cwd: string): BoardProject | null => {
   const folder = Object.keys(config.projects ?? {})
     .filter(f => cwd === f || cwd.startsWith(f.endsWith('/') ? f : `${f}/`))
@@ -117,13 +117,43 @@ export const peopleOf = (name: string, md: string): string[] => {
   return /^[a-z]+$/.test(who) ? [capital(who)] : []
 }
 
+// The Slack workspace a draft went to: the host of its first Slack link ("grid-happyring.enterprise.slack.com").
+export const workspaceOf = (md: string) => {
+  const h = draftHeader(md)
+  const url = /\((https:\/\/[^)\s]*slack\.com[^)\s]*)\)/.exec(`${h.post_in ?? ''} ${h.tag ?? ''}`)?.[1]
+  return url === undefined ? undefined : new URL(url).host
+}
+
+// Who the board's person pickers offer, newest first: people from your drafts in this project's
+// workspace (all of them when it names none; a draft with no Slack link counts for every project),
+// whoever holds a ticket you handed off, whoever you wait on in Slack, and the project's own list.
+export const pickerPeople = (
+  snap: BoardSnap,
+  drafted: readonly RecentPerson[],
+  rows: readonly WaitingRow[],
+  max = 12,
+): string[] => {
+  const ws = snap.slackWorkspace
+  const inWorkspace = drafted.filter(p => ws === null || p.workspace === undefined || p.workspace.includes(ws))
+  return mergePeople(
+    [
+      ...inWorkspace,
+      ...snap.handedOff.flatMap(i => (i.assignee === null ? [] : [{ name: i.assignee, at: i.updated }])),
+      ...rows.flatMap(r => r.who.split(', ').map(name => ({ name, at: r.since }))),
+      ...snap.people.map(name => ({ name, at: 0 })),
+    ],
+    [],
+    max,
+  ).map(p => p.name)
+}
+
 // Merges newly seen people into the list: one entry per name (first names fold into the full name
 // they start), newest first, at most `max`.
 export const mergePeople = (list: readonly RecentPerson[], seen: readonly RecentPerson[], max = 30): RecentPerson[] => {
   const byName = new Map<string, RecentPerson>()
   for (const p of [...list, ...seen]) {
     const held = byName.get(p.name)
-    if (held === undefined || p.at > held.at) byName.set(p.name, p)
+    if (held === undefined || p.at > held.at) byName.set(p.name, { ...p, workspace: p.workspace ?? held?.workspace })
   }
   const all = [...byName.values()]
   return all
@@ -131,6 +161,20 @@ export const mergePeople = (list: readonly RecentPerson[], seen: readonly Recent
     .sort((a, b) => b.at - a.at)
     .slice(0, max)
 }
+
+// One line for a person's group: "11 tickets to finish", "1 Slack reply, 2 PRs to review".
+const REASON_NOUN: Record<WaitingReason, [string, string]> = {
+  reply: ['Slack reply', 'Slack replies'],
+  finish: ['ticket to finish', 'tickets to finish'],
+  review: ['PR to review or merge', 'PRs to review or merge'],
+  blocked: ['ticket blocked', 'tickets blocked'],
+}
+export const reasonSummary = (items: readonly { reason: WaitingReason }[]) =>
+  (Object.keys(REASON_NOUN) as WaitingReason[])
+    .map(r => [r, items.filter(i => i.reason === r).length] as const)
+    .filter(([, n]) => n > 0)
+    .map(([r, n]) => `${n} ${REASON_NOUN[r][n === 1 ? 0 : 1]}`)
+    .join(', ')
 
 export type WaitingItem = { label: string; detail: string; full: string; url: string; since: number; reason: WaitingReason; rowId?: string }
 export type WaitingGroup = { person: string; items: WaitingItem[] }

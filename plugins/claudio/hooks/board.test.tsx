@@ -1,7 +1,7 @@
 import { expect, mock, test } from 'claude-code/testing'
 
 import type { BoardSnap } from '../types'
-import { ageOf, groupWaiting, mergePeople, ownersFromRemotes, parseIssues, parsePrs, peopleOf, placeOf, projectFor, waitingRowFromDraft } from './board'
+import { ageOf, groupWaiting, mergePeople, ownersFromRemotes, parseIssues, parsePrs, peopleOf, pickerPeople, placeOf, projectFor, waitingRowFromDraft, workspaceOf } from './board'
 
 const issue = (key: string, status: string, assignee: string | null, extra: object = {}) => ({
   key,
@@ -58,6 +58,8 @@ test('groups what waits on whom, oldest first, and leaves in-progress PRs out', 
     githubError: null,
     boardUrl: null,
     boardName: null,
+    slackWorkspace: null,
+    people: [],
     configured: true,
     owners: [],
     at: 0,
@@ -80,6 +82,31 @@ test('drops waiting rows older than 30 days, and picks the project by folder', a
   expect(groupWaiting(null, rows)[0]?.items).toHaveLength(2)
   expect(peopleOf('nick-1205-1143.md', '---\ntag: [Nick Conn](https://x/U1), [Jo Ann](https://x/U2)\n---\nhi')).toEqual(['Nick Conn', 'Jo Ann'])
   expect([peopleOf('jose-1204-1813.md', 'hi'), peopleOf('team-software-1205-1150.md', 'hi')]).toEqual([['Jose'], []])
+  // the picker keeps the project's workspace (and drafts with no Slack link), plus Jira and the project's list
+  const snapFor = (slackWorkspace: string | null): BoardSnap => ({
+    inProgress: [],
+    toDo: [],
+    blocked: [],
+    handedOff: parseIssues(JSON.stringify({ issues: [issue('HPY-3', 'To Do', 'Jose')] })),
+    prs: [],
+    jiraError: null,
+    githubError: null,
+    boardUrl: null,
+    boardName: null,
+    slackWorkspace,
+    people: ['Alexa'],
+    configured: true,
+    owners: [],
+    at: 0,
+  })
+  const drafted = [
+    { name: 'Nick Conn', at: 9, workspace: 'grid-happyring.enterprise.slack.com' },
+    { name: 'Brandt', at: 8, workspace: 'meyer.slack.com' },
+    { name: 'Dana', at: 7 },
+  ]
+  expect(pickerPeople(snapFor('grid-happyring'), drafted, [])).toEqual(['Jose', 'Nick Conn', 'Dana', 'Alexa']) // newest first; Brandt is another workspace
+  expect(pickerPeople(snapFor(null), drafted, [])).toContain('Brandt')
+  expect(workspaceOf('---\npost_in: [#eng](https://grid-happyring.enterprise.slack.com/archives/C1/p1)\n---\nhi')).toBe('grid-happyring.enterprise.slack.com')
   expect(mergePeople([{ name: 'Nick', at: 1 }, { name: 'Jose', at: 2 }], [{ name: 'Nick Conn', at: 3 }, { name: 'Jose', at: 1 }])).toEqual([
     { name: 'Nick Conn', at: 3 },
     { name: 'Jose', at: 2 },
@@ -155,7 +182,7 @@ test('the board lists work in progress, what waits on whom and what is next, and
 
   const ui0 = await $.ui.mount({ plugin: 'claudio', surface: 'desktop', ...PANE })
   const missing: string[] = []
-  for (const text of ['🔨 In progress', '🚧 Blocked', '📋 To do', 'Nick Conn', 'Jose', 'Reviewers', '💬 Slack reply', '🛠️ to finish', 'HPY-7100 summary', 'HPY-7110 summary', '@Nick can you rotate the backend keys?']) {
+  for (const text of ['🔨 In progress', '🚧 Blocked', '📋 To do', 'Nick Conn', 'Jose', 'Reviewers', '1 Slack reply', '1 ticket to finish', 'HPY-7100 summary', 'HPY-7110 summary', '@Nick can you rotate the backend keys?']) {
     if ((await ui0.find({ type: 'Text', text })) === undefined) missing.push(text)
   }
   expect(missing).toEqual([])
@@ -163,11 +190,13 @@ test('the board lists work in progress, what waits on whom and what is next, and
   // opening a ticket shows its PRs and links; the draft PR sits under its ticket
   expect((await ui0.find({ key: 'open-board' }))?.props.label).toBe('↗ Open Jira Web Board')
   expect(await ui0.find({ type: 'Text', text: '@Nick' })).toBeDefined() // mentions drawn apart, in purple
-  await ui0.press({ key: 'cmd-/vercel-triage' })
+  await ui0.select({ key: 'triage', value: '/vercel-triage' })
   expect(filled).toEqual(['/vercel-triage'])
   // Handle a message lists the people you messaged lately; a pick hands their name to /handle-slack
   const picker = await ui0.find({ key: 'handle-who' })
-  expect((picker?.props.options as { value: string }[]).map(o => o.value)).toEqual(['', 'Nick Conn', '__someone_else__'])
+  expect((picker?.props.options as { value: string }[]).map(o => o.value)).toEqual(['', 'Nick Conn', 'Jose', '__someone_else__'])
+  await ui0.select({ key: 'review-who', value: 'Jose' })
+  expect(filled.pop()).toBe('/review-and-promote Jose')
   await ui0.select({ key: 'handle-who', value: 'Nick Conn' })
   expect(filled).toEqual(['/vercel-triage', '/handle-slack Nick Conn'])
   filled.length = 0
@@ -181,8 +210,7 @@ test('the board lists work in progress, what waits on whom and what is next, and
   await opened.press({ key: 'act-issue-HPY-7100-/shipit HPY-7100' })
   expect(filled).toEqual(['/shipit HPY-7100'])
   expect(await opened.find({ key: 'cmd-/shipit' })).toBeDefined()
-  await opened.press({ key: 'cmd-/review-and-promote' })
-  expect(filled).toEqual(['/shipit HPY-7100', '/review-and-promote '])
+  expect(filled).toEqual(['/shipit HPY-7100'])
   filled.length = 0
   await opened.unmount()
   const ui = await $.ui.mount({ plugin: 'claudio', surface: 'desktop', ...PANE })
