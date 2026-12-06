@@ -419,7 +419,18 @@ A pane beside the chat with where your work stands, read live from Jira and GitH
 
 Slack asks come from your drafts: once you press Sent (in the `/slack-drafts` pane or on the phone page) on a draft that tags someone or asks a question, the board adds a row from its `tag` and `post_in` lines. `/slack-triage` removes the rows that got a reply, and each row has a Done button. They live in `~/.config/claudio/waiting-on.json`.
 
-Jira goes through your `jira-curl` instance (set `{ "jiraInstance": "<name>" }` in `~/.config/claudio/board.json`) and GitHub through `gh`; a source that fails shows its error and the rest still draws. It refreshes every five minutes and on the Refresh button. On by default; turn off the **Board** option in `/config` to remove it.
+Each project gets its own board, picked by the session's folder in `~/.config/claudio/board.json`:
+
+```json
+{
+  "projects": {
+    "/Users/you/apps/acme": { "jiraInstance": "acme", "githubOwners": ["acme-org"] },
+    "/Users/you/apps/client": { "githubOwners": ["client-org"] }
+  }
+}
+```
+
+`jiraInstance` is your `jira-curl` instance (leave it out for a project without Jira) and `githubOwners` limits the PRs to those owners (all of yours when left out). Rows older than 30 days drop off Waiting on. A source that fails shows its error and the rest still draws. It refreshes every five minutes and on the Refresh button. On by default; turn off the **Board** option in `/config` to remove it.
 
 ### `/slack-drafts`
 

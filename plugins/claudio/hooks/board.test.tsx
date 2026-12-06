@@ -1,7 +1,7 @@
 import { expect, mock, test } from 'claude-code/testing'
 
 import type { BoardSnap } from '../types'
-import { ageOf, groupWaiting, parseIssues, parsePrs, waitingRowFromDraft } from './board'
+import { ageOf, groupWaiting, parseIssues, parsePrs, projectFor, waitingRowFromDraft } from './board'
 
 const issue = (key: string, status: string, assignee: string | null, extra: object = {}) => ({
   key,
@@ -55,8 +55,22 @@ test('groups what waits on whom, oldest first, and leaves in-progress PRs out', 
   const groups = groupWaiting(snap, [{ id: 'nick-1.md', who: 'Nick', what: 'rotate?', where: '#team', whereUrl: 'https://x', since: 1 }])
   expect(groups.map(g => g.person)).toEqual(['Nick', 'Jose', 'Blocked', 'Review or merge'])
   expect(groups[0]?.items[0]).toMatchObject({ rowId: 'nick-1.md', label: '#team' })
-  expect(groups[3]?.items.map(i => i.label)).toEqual(['acme/api#3'])
+  expect(groups[3]?.items.map(i => i.label)).toEqual(['api#3'])
   expect([ageOf(0, 10), ageOf(1, 30 * 60_000), ageOf(1, 5 * 3_600_000), ageOf(1, 3 * 86_400_000)]).toEqual(['', '30m', '5h', '3d'])
+})
+
+test('drops waiting rows older than 30 days, and picks the project by folder', async () => {
+  const day = 86_400_000
+  const rows = [
+    { id: 'a.md', who: 'Nick', what: 'old ask?', where: '', whereUrl: '', since: 1 * day },
+    { id: 'b.md', who: 'Nick', what: 'new ask?', where: '', whereUrl: '', since: 40 * day },
+  ]
+  expect(groupWaiting(null, rows, 41 * day)[0]?.items.map(i => i.rowId)).toEqual(['b.md'])
+  expect(groupWaiting(null, rows)[0]?.items).toHaveLength(2)
+  const config = { jiraInstance: 'old', projects: { '/u/apps/happy': { jiraInstance: 'happy', githubOwners: ['happy-health'] }, '/u/apps/shopdevs': { githubOwners: ['MeyerCorporation'] } } }
+  expect(projectFor(config, '/u/apps/happy/hpy-api')).toEqual({ jiraInstance: 'happy', githubOwners: ['happy-health'] })
+  expect(projectFor(config, '/u/apps/shopdevs/meyer-dashboard').jiraInstance).toBeUndefined()
+  expect(projectFor(config, '/u/apps/happyish').jiraInstance).toBe('old')
 })
 
 const PANE = {
@@ -103,6 +117,7 @@ test('the board lists work in progress, what waits on whom and what is next, and
   })
   on('ui.open', () => ({ value: { isPlaced: true as const } }))
   on('ui.toast', () => ({ value: undefined }))
+  on('session.cwd', () => ({ value: '/Users/test' }))
   on('store.get', () => ({ value: true }))
   on('store.delete', () => ({ value: undefined }))
   on('command.register', ($, e) => ({ value: { command: e.name } }))
@@ -117,12 +132,12 @@ test('the board lists work in progress, what waits on whom and what is next, and
   for (let i = 0; i < 50; i++) await Promise.resolve()
 
   const ui = await $.ui.mount({ plugin: 'claudio', surface: 'desktop', ...PANE })
-  for (const text of ['In progress', 'Waiting on', 'To do', 'Nick Conn', 'Jose', 'Review or merge', 'HPY-7100 summary', 'HPY-7110 summary', '@Nick can you rotate the backend keys?']) {
+  for (const text of ['🔨 In progress', '⏳ Waiting on', '📋 To do', 'Nick Conn', 'Jose', 'Review or merge', 'HPY-7100 summary', 'HPY-7110 summary', '@Nick can you rotate the backend keys?']) {
     expect(await ui.find({ type: 'Text', text })).toBeDefined()
   }
   const links = (await ui.findAll({ type: 'Link' })).map(l => String(l.props.label))
-  expect(links).toContain('acme/web#668') // the draft PR sits under its ticket
-  expect(links).toContain('acme/api#41')
+  expect(links).toContain('web#668') // the draft PR sits under its ticket
+  expect(links).toContain('api#41')
   expect(JSON.parse(files.get('/Users/test/.config/claudio/waiting-on.json') ?? '{}').seen).toEqual(['nick-1205-1143.md'])
 
   await ui.press({ key: 'cmd-/wrap-session' })

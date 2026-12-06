@@ -9,7 +9,7 @@ export const JQL = {
   inProgress: 'assignee = currentUser() AND statusCategory = "In Progress" AND status != Blocked ORDER BY updated DESC',
   toDo: 'assignee = currentUser() AND statusCategory = "To Do" ORDER BY Rank',
   blocked: 'assignee = currentUser() AND status = Blocked ORDER BY updated DESC',
-  handedOff: 'reporter = currentUser() AND assignee != currentUser() AND assignee is not EMPTY AND statusCategory != Done ORDER BY updated DESC',
+  handedOff: 'reporter = currentUser() AND assignee != currentUser() AND assignee is not EMPTY AND statusCategory != Done AND updated >= -30d ORDER BY updated DESC',
 } as const
 export const JIRA_FIELDS = 'summary,status,assignee,issuelinks,updated'
 
@@ -74,13 +74,30 @@ export const waitingRowFromDraft = (name: string, md: string, sentAt: number): W
   }
 }
 
+// Older than this, a waiting row is history, not something to nudge.
+export const STALE_MS = 30 * 86_400_000
+
+// The project's board settings: the longest folder in `projects` that holds `cwd`, else the
+// file's top level (one project, as the first version wrote it).
+export type BoardProject = { jiraInstance?: string; githubOwners?: string[] }
+export const projectFor = (config: { projects?: Record<string, BoardProject> } & BoardProject, cwd: string): BoardProject => {
+  const folder = Object.keys(config.projects ?? {})
+    .filter(f => cwd === f || cwd.startsWith(f.endsWith('/') ? f : `${f}/`))
+    .sort((a, b) => b.length - a.length)[0]
+  return folder === undefined ? config : (config.projects?.[folder] ?? {})
+}
+
 export type WaitingItem = { label: string; detail: string; url: string; since: number; rowId?: string }
 export type WaitingGroup = { person: string; items: WaitingItem[] }
 
 // Everything that waits on someone else, by person, the group with the oldest item first.
-export const groupWaiting = (snap: BoardSnap | null, rows: readonly WaitingRow[]): WaitingGroup[] => {
+// `now` drops rows older than STALE_MS; 0 keeps everything.
+export const groupWaiting = (snap: BoardSnap | null, rows: readonly WaitingRow[], now = 0): WaitingGroup[] => {
   const groups = new Map<string, WaitingItem[]>()
-  const add = (person: string, item: WaitingItem) => groups.set(person, [...(groups.get(person) ?? []), item])
+  const add = (person: string, item: WaitingItem) => {
+    if (now > 0 && item.since > 0 && now - item.since > STALE_MS) return
+    groups.set(person, [...(groups.get(person) ?? []), item])
+  }
   for (const r of rows) add(r.who, { label: r.where || 'Slack', detail: r.what, url: r.whereUrl, since: r.since, rowId: r.id })
   for (const i of snap?.handedOff ?? []) add(i.assignee ?? 'Unassigned', { label: i.key, detail: `${i.summary} · ${i.status}`, url: i.url, since: i.updated })
   for (const i of snap?.blocked ?? [])
@@ -89,7 +106,7 @@ export const groupWaiting = (snap: BoardSnap | null, rows: readonly WaitingRow[]
   const working = new Set((snap?.inProgress ?? []).map(i => i.key))
   for (const p of snap?.prs ?? [])
     if (!p.isDraft && (p.ticket === null || !working.has(p.ticket)))
-      add('Review or merge', { label: `${p.repo}#${p.number}`, detail: p.title, url: p.url, since: p.updated })
+      add('Review or merge', { label: `${p.repo.split('/').pop()}#${p.number}`, detail: p.title, url: p.url, since: p.updated })
   const oldest = (items: WaitingItem[]) => Math.min(...items.map(i => i.since || Infinity))
   return [...groups].map(([person, items]) => ({ person, items: [...items].sort((a, b) => a.since - b.since) })).sort((a, b) => oldest(a.items) - oldest(b.items))
 }
