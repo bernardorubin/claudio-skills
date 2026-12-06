@@ -1,6 +1,6 @@
 ---
 name: work-status-setup
-description: Use when the user wants claudio's /work-status pane set up for the current project, or presses the pane's "Set up this project" button. Asks which GitHub owners' PRs to show, which tracker the tickets come from (Jira through jira-curl or the Atlassian MCP connector, or any other tracker, such as Linear, Asana or GitHub Issues, through a small script it writes and tests), which board link to open and which Slack workspace, then writes the project's entry in ~/.config/claudio/work-status.json. Triggers on "/work-status-setup", "set up work status here", "set up work status for this project", "make work status read <tracker>".
+description: Use when the user wants claudio's /work-status pane set up for the current project, or presses the pane's "Set up this project" button. Asks which GitHub owners' PRs to show, which tracker the tickets come from (Jira through jira-curl or the Atlassian plugin's MCP server, or any other tracker, such as Linear, Asana or GitHub Issues, through a small script it writes and tests), which board link to open and which Slack workspace, then writes the project's entry in ~/.config/claudio/work-status.json. Triggers on "/work-status-setup", "set up work status here", "set up work status for this project", "make work status read <tracker>".
 ---
 
 # Work status setup

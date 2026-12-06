@@ -146,7 +146,7 @@ const messageOf = (reason: unknown) => (reason instanceof Error ? reason.message
 const jiraSearch = async ($: EngineInterface, instance: string, jql: string) =>
   parseIssues(output(await runCli($, ['jira-curl', instance, 'GET', `/rest/api/3/search/jql?jql=${encodeURIComponent(jql)}&fields=${JIRA_FIELDS}&maxResults=50`]), 'jira-curl'))
 
-// Jira through the Atlassian MCP connector, for a project with no jira-curl instance; the site's host
+// Jira through the Atlassian plugin's MCP server, for a project with no jira-curl instance; the site's host
 // is its cloudId, and the "full" view carries the issue links.
 const jiraMcpSearch = async ($: EngineInterface, mcp: BoardJiraMcp, jql: string) => {
   try {
