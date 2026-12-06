@@ -1,7 +1,7 @@
 import { expect, mock, test } from 'claude-code/testing'
 
 import type { BoardSnap } from '../types'
-import { ageOf, groupWaiting, mergePeople, ownersFromRemotes, parseIssues, parsePrs, parseTrackerList, peopleOf, pickerPeople, placeOf, projectFor, waitingRowFromDraft, workspaceOf } from './board'
+import { ageOf, groupWaiting, mcpText, mergePeople, ownersFromRemotes, parseIssues, parsePrs, parseTrackerList, peopleOf, pickerPeople, placeOf, projectFor, waitingRowFromDraft, workspaceOf } from './board'
 
 const issue = (key: string, status: string, assignee: string | null, extra: object = {}) => ({
   key,
@@ -162,7 +162,7 @@ test('the pane lists work in progress, what waits on whom and what is next, and 
   ])
   const filled: string[] = []
   on('env.get', ($, e) => ({ value: e.name === 'HOME' ? '/Users/test' : undefined }))
-  on('fs.read', ($, e) => ({ value: files.get(e.path) ?? '' }))
+  on('fs.read', ($, e) => (files.has(e.path) ? { value: files.get(e.path) ?? '' } : { deny: 'ENOENT' }))
   on('fs.write', ($, e) => {
     files.set(e.path, e.text)
     return { value: undefined }
@@ -305,7 +305,7 @@ test('a project with no settings still gets the pane, from its git remotes, and 
   const filled: string[] = []
   const runs: string[][] = []
   on('env.get', ($, e) => ({ value: e.name === 'HOME' ? '/Users/test' : undefined }))
-  on('fs.read', () => ({ value: '' }))
+  on('fs.read', () => ({ deny: 'ENOENT' }))
   on('fs.write', () => ({ value: undefined }))
   on('fs.list', () => ({ value: [] }))
   on('session.cwd', () => ({ value: '/Users/test/client' }))
@@ -338,7 +338,7 @@ test('a project with no settings still gets the pane, from its git remotes, and 
   for (let i = 0; i < 200; i++) await Promise.resolve()
   const ui = await $.ui.mount({ plugin: 'claudio', surface: 'desktop', ...PANE })
   expect(await ui.find({ key: 'setup' })).toBeDefined()
-  expect(await ui.find({ type: 'Text', text: 'No tracker yet: set this project up to see its tickets.' })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: 'No tracker set up.' })).toBeDefined()
   await ui.press({ key: 'setup' })
   expect(filled).toEqual(['/work-status-setup'])
   await ui.unmount()
@@ -367,7 +367,7 @@ test('a project on another tracker reads each list through its command', async (
   const config = { projects: { '/Users/test/client': { tracker: { name: 'Linear', command: '~/.config/claudio/work-status/client.sh' }, githubOwners: ['client-org'] } } }
   const runs: string[][] = []
   on('env.get', ($, e) => ({ value: e.name === 'HOME' ? '/Users/test' : undefined }))
-  on('fs.read', ($, e) => ({ value: e.path.endsWith('/work-status.json') ? JSON.stringify(config) : '' }))
+  on('fs.read', ($, e) => (e.path.endsWith('/work-status.json') ? { value: JSON.stringify(config) } : { deny: 'ENOENT' }))
   on('fs.write', () => ({ value: undefined }))
   on('fs.list', () => ({ value: [] }))
   on('session.cwd', () => ({ value: '/Users/test/client' }))
@@ -405,4 +405,110 @@ test('a project on another tracker reads each list through its command', async (
   expect(await ui.find({ type: 'Text', text: 'Fix the cart' })).toBeDefined()
   expect(await ui.find({ key: 'setup' })).toBeUndefined()
   await ui.unmount()
+})
+
+test('the Atlassian MCP answers like jira-curl, inside data and without self links', async () => {
+  const answer = JSON.stringify({ data: { issues: [{ key: 'ACME-4', fields: { summary: 'Fix it', status: { name: 'Blocked' }, assignee: { displayName: 'Ari' }, updated: '2026-10-20T20:41-0500' } }], isLast: true } })
+  expect(parseIssues(answer, 'https://acme.atlassian.net/')).toEqual([
+    { key: 'ACME-4', summary: 'Fix it', status: 'Blocked', assignee: 'Ari', blockedBy: [], updated: Date.parse('2026-10-20T20:41-0500'), url: 'https://acme.atlassian.net/browse/ACME-4' },
+  ])
+  expect(mcpText({ content: [{ type: 'text', text: answer }], isError: false })).toBe(answer)
+  const failed = { content: [{ type: 'text', text: JSON.stringify({ error: true, message: "JQL validation failed: The value 'Blocked' does not exist for the field 'status'." }) }], isError: true }
+  expect(() => mcpText(failed)).toThrow("The value 'Blocked' does not exist")
+  expect(() => mcpText({ content: [{ type: 'text', text: 'Unauthorized' }], isError: true })).toThrow('Unauthorized')
+})
+
+test('a project on Jira through the Atlassian MCP reads each list through the connector', async ($, on) => {
+  mock.clock(on, { now: Date.parse('2026-12-05T20:00:00Z') })
+  const config = { projects: { '/Users/test/client': { jiraMcp: { server: 'Atlassian MCP', site: 'https://acme.atlassian.net' }, githubOwners: ['client-org'] } } }
+  const calls: { server: string; tool: string; args: Record<string, unknown> }[] = []
+  on('env.get', ($, e) => ({ value: e.name === 'HOME' ? '/Users/test' : undefined }))
+  on('fs.read', ($, e) => (e.path.endsWith('/work-status.json') ? { value: JSON.stringify(config) } : { deny: 'ENOENT' }))
+  on('fs.write', () => ({ value: undefined }))
+  on('fs.list', () => ({ value: [] }))
+  on('session.cwd', () => ({ value: '/Users/test/client' }))
+  on('mcp.connect', ($, e) => ({ value: e.server === 'Atlassian MCP' ? { isConnected: true as const, server: 'claude.ai Atlassian MCP' } : { isConnected: false as const, reason: 'unlisted' as const, message: `no server named ${e.server}` } }))
+  on('mcp.call', ($, e) => {
+    calls.push({ server: e.server, tool: e.tool, args: e.args })
+    const jql = String(e.args.jql)
+    // this site has no Blocked status: Jira rejects the Blocked list's JQL
+    if (jql.includes('status = Blocked')) return { value: { content: [{ type: 'text', text: JSON.stringify({ error: true, message: "The value 'Blocked' does not exist for the field 'status'." }) }], isError: true } }
+    const issues = jql.includes('"In Progress"')
+      ? [
+          { key: 'ACME-7', fields: { summary: 'Ship the cart', status: { name: 'In Progress' }, updated: '2026-12-05T10:00:00Z' } },
+          { key: 'ACME-8', fields: { summary: 'Stuck one', status: { name: 'Blocked' }, updated: '2026-12-05T10:00:00Z' } },
+        ]
+      : []
+    return { value: { content: [{ type: 'text', text: JSON.stringify({ data: { issues } }) }], isError: false } }
+  })
+  on('process.run', () => ok('[]'))
+  on('prompt.fill', () => ({ isFilled: true }))
+  on('ui.open', () => ({ value: { isPlaced: true as const } }))
+  on('ui.toast', () => ({ value: undefined }))
+  on('store.get', () => ({ value: undefined }))
+  on('store.set', () => ({ value: undefined }))
+  on('store.delete', () => ({ value: undefined }))
+  on('command.register', ($, e) => ({ value: { command: e.name } }))
+  on('session.start', () => ({ cwd: '/Users/test/client' }))
+  on('ui.render', ($, e) => {
+    const { Box } = $.ui.resolve(e)
+    return <Box key="engine" />
+  })
+
+  await $.session.start({ cwd: '/Users/test/client', surface: 'desktop', isInteractive: true })
+  for (let i = 0; i < 500 && calls.length < 4; i++) await Promise.resolve()
+  for (let i = 0; i < 200; i++) await Promise.resolve()
+  expect(calls).toHaveLength(4)
+  // the call goes to the name connect answered
+  expect(calls[0]).toMatchObject({ server: 'claude.ai Atlassian MCP', tool: 'searchJiraIssuesUsingJql', args: { cloudId: 'acme.atlassian.net', view: 'full' } })
+  const ui = await $.ui.mount({ plugin: 'claudio', surface: 'desktop', ...PANE })
+  expect(await ui.find({ type: 'Text', text: 'Ship the cart' })).toBeDefined()
+  expect((await ui.findAll({ type: 'Link' })).map(l => String(l.props.href))).toContain('https://acme.atlassian.net/browse/ACME-7')
+  // a blocked ticket leaves In progress, and a site with no Blocked status is no error
+  expect(await ui.find({ type: 'Text', text: 'Stuck one' })).toBeUndefined()
+  expect((await ui.findAll({ type: 'Text' })).some(t => String(t.props.children).startsWith('Atlassian MCP:'))).toBe(false)
+  await ui.unmount()
+})
+
+test('no tracker is a choice, and a broken asks file shows on Blocked instead of being overwritten', async ($, on) => {
+  mock.clock(on, { now: Date.parse('2026-12-05T20:00:00Z') })
+  const files = new Map<string, string>([
+    ['/Users/test/.config/claudio/work-status.json', JSON.stringify({ projects: { '/Users/test/client': { githubOwners: ['client-org'] } } })],
+    ['/Users/test/.config/claudio/waiting-on.json', '{"rows": ['],
+  ])
+  const writes: string[] = []
+  on('env.get', ($, e) => ({ value: e.name === 'HOME' ? '/Users/test' : undefined }))
+  on('fs.read', ($, e) => (files.has(e.path) ? { value: files.get(e.path) ?? '' } : { deny: 'ENOENT' }))
+  on('fs.write', ($, e) => {
+    writes.push(e.path)
+    return { value: undefined }
+  })
+  on('fs.list', () => ({ value: [{ name: 'sam-1205-1143.md', kind: 'file' as const, size: 10, mtimeMs: 1, isLink: false }] }))
+  on('session.cwd', () => ({ value: '/Users/test/client' }))
+  on('process.run', () => ok('[]'))
+  on('prompt.fill', () => ({ isFilled: true }))
+  on('ui.open', () => ({ value: { isPlaced: true as const } }))
+  on('ui.toast', () => ({ value: undefined }))
+  on('store.get', () => ({ value: 'waiting' }))
+  on('store.set', () => ({ value: undefined }))
+  on('store.delete', () => ({ value: undefined }))
+  on('command.register', ($, e) => ({ value: { command: e.name } }))
+  on('session.start', () => ({ cwd: '/Users/test/client' }))
+  on('ui.render', ($, e) => {
+    const { Box } = $.ui.resolve(e)
+    return <Box key="engine" />
+  })
+
+  await $.session.start({ cwd: '/Users/test/client', surface: 'desktop', isInteractive: true })
+  for (let i = 0; i < 700; i++) await Promise.resolve()
+  expect(writes).not.toContain('/Users/test/.config/claudio/waiting-on.json')
+  // the stored tab is Blocked: the file's error is there, in red, and no setup card
+  const ui = await $.ui.mount({ plugin: 'claudio', surface: 'desktop', ...PANE })
+  expect((await ui.find({ type: 'Text', text: "Slack asks: waiting-on.json doesn't parse" }))?.props.color).toBe('text-danger')
+  expect(await ui.find({ key: 'setup' })).toBeUndefined()
+  await ui.press({ key: 'tab-progress' })
+  await ui.unmount()
+  const progress = await $.ui.mount({ plugin: 'claudio', surface: 'desktop', ...PANE })
+  expect((await progress.find({ type: 'Text', text: 'No tracker set up.' }))?.props.color).toBe('text-muted')
+  await progress.unmount()
 })

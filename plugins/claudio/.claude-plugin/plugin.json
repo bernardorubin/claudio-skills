@@ -26,7 +26,7 @@
     "workStatus": {
       "type": "boolean",
       "title": "Work status",
-      "description": "Add /work-status: a pane with your tickets in progress, blocked, handed off and to do, your open PRs, and the Slack asks you sent that are still unanswered. Reads Jira through jira-curl or any other tracker through a command /work-status-setup writes, and GitHub through gh, per project as set in ~/.config/claudio/work-status.json.",
+      "description": "Add /work-status: a pane with your tickets in progress, blocked, handed off and to do, your open PRs, and the Slack asks you sent that are still unanswered. Reads Jira through jira-curl or the Atlassian MCP connector, or any other tracker through a command /work-status-setup writes, and GitHub through gh, per project as set in ~/.config/claudio/work-status.json.",
       "default": true
     },
     "sentDays": {

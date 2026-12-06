@@ -1,6 +1,6 @@
 ---
 name: work-status-setup
-description: Use when the user wants claudio's /work-status pane set up for the current project, or presses the pane's "Set up this project" button. Asks which GitHub owners' PRs to show, which tracker the tickets come from (Jira through jira-curl, or any other tracker, such as Linear, Asana or GitHub Issues, through a small script it writes and tests), which board link to open and which Slack workspace, then writes the project's entry in ~/.config/claudio/work-status.json. Triggers on "/work-status-setup", "set up work status here", "set up work status for this project", "make work status read <tracker>".
+description: Use when the user wants claudio's /work-status pane set up for the current project, or presses the pane's "Set up this project" button. Asks which GitHub owners' PRs to show, which tracker the tickets come from (Jira through jira-curl or the Atlassian MCP connector, or any other tracker, such as Linear, Asana or GitHub Issues, through a small script it writes and tests), which board link to open and which Slack workspace, then writes the project's entry in ~/.config/claudio/work-status.json. Triggers on "/work-status-setup", "set up work status here", "set up work status for this project", "make work status read <tracker>".
 ---
 
 # Work status setup
@@ -49,10 +49,19 @@ Offer what was found (all of them recommended), each one alone, and "every repo"
 ## Step 3: Which tracker
 
 Check the repo's `CLAUDE.md` (and any `CLAUDE.local.md`) for the tracker the project uses, then offer:
-each `jira-curl list` instance, the tracker the docs name, "another tracker", and "no tracker" (the
-pane then shows PRs and Slack asks only).
+each `jira-curl list` instance, Jira through the Atlassian MCP when that connector is signed in, the
+tracker the docs name, "another tracker", and "no tracker" (the pane then shows PRs and Slack asks only).
 
-**Jira** needs nothing more: set `jiraInstance`.
+**Jira through jira-curl** needs nothing more: set `jiraInstance`. Recommend it when an instance
+exists: it works in headless runs and never needs a sign-in renewed.
+
+**Jira through the Atlassian MCP** is for a user with no `jira-curl` instance. Find the connector's
+name as `/mcp` lists it (in the desktop app, the connectors list; it's usually "Atlassian MCP" or
+"claude.ai Atlassian"), and the site with its `getAccessibleAtlassianResources` tool
+(`https://acme.atlassian.net`). Run its `searchJiraIssuesUsingJql` once with `cloudId` set to the
+site's host and `jql` set to `assignee = currentUser() ORDER BY updated DESC` to check it answers. Set
+`"jiraMcp": { "server": "<name>", "site": "<site URL>" }`. If the connector isn't signed in, ask the
+user to sign in through `/mcp`, and stop there.
 
 **Any other tracker** gets a tracker command: a script the pane runs once per list, with the list's
 name as its last argument, every few minutes. It must:
@@ -105,7 +114,19 @@ grep -rhoE 'https://[a-z0-9.-]+\.slack\.com' ~/Desktop/slack-drafts | sort | uni
 ```
 
 `slackWorkspace` is the host's first part (`acme` for `acme.enterprise.slack.com`).
-Then ask, optionally, for people the pickers should always list (`people`: names as Slack shows them).
+
+Then fill the pickers so they're useful from the first day, not only once drafts pile up. Gather the
+people this project works with, skipping the user:
+
+- **Slack**: the people in the drafts sent to that workspace (their `tag` names and the recipients
+  in the file names), and, with the Slack MCP connected, the people the user has DMed lately.
+- **The tracker**: assignees and reporters on the project's tickets updated in the last 30 days.
+- **GitHub**: recent PR authors and reviewers in the project's repos
+  (`gh pr list -R <owner/repo> --state all --limit 50 --json author,reviews`).
+
+Merge them under the name Slack shows (the pickers pass that name to `/handle-slack` and
+`/review-and-promote`, which look the person up in Slack), and offer the list with every name
+selected, so the user only drops the ones that don't belong. Save the kept names as `people`.
 
 ## Step 6: Write it
 

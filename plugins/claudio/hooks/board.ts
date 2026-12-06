@@ -16,7 +16,8 @@ const draftHeader = (md: string): Record<string, string> =>
 
 // Jira, through the user's jira-curl instance; currentUser() is whoever that instance signs in as.
 export const JQL = {
-  inProgress: 'assignee = currentUser() AND statusCategory = "In Progress" AND status != Blocked ORDER BY updated DESC',
+  // a Jira without a Blocked status rejects any JQL naming it, so In progress drops blocked rows after the search
+  inProgress: 'assignee = currentUser() AND statusCategory = "In Progress" ORDER BY updated DESC',
   toDo: 'assignee = currentUser() AND statusCategory = "To Do" ORDER BY Rank',
   blocked: 'assignee = currentUser() AND status = Blocked ORDER BY updated DESC',
   handedOff: 'reporter = currentUser() AND assignee != currentUser() AND assignee is not EMPTY AND statusCategory != Done AND updated >= -30d ORDER BY updated DESC',
@@ -25,7 +26,7 @@ export const JIRA_FIELDS = 'summary,status,assignee,issuelinks,updated'
 
 type JiraIssue = {
   key: string
-  self: string
+  self?: string
   fields: {
     summary?: string
     status?: { name?: string }
@@ -35,11 +36,14 @@ type JiraIssue = {
   }
 }
 
-// jira-curl exits 0 on an HTTP error, so an answer without an issues list is the error itself.
-export const parseIssues = (json: string): BoardIssue[] => {
-  const res = JSON.parse(json) as { issues?: JiraIssue[]; errorMessages?: string[] }
-  if (!Array.isArray(res.issues)) throw new Error(res.errorMessages?.[0] ?? 'Jira answered without an issues list')
-  return res.issues.map(i => ({
+// A Jira search answer, from jira-curl ({ issues }) or the Atlassian MCP ({ data: { issues } }, with no
+// `self`, so `site` builds the links). jira-curl exits 0 on an HTTP error, so an answer without an
+// issues list is the error itself.
+export const parseIssues = (json: string, site?: string): BoardIssue[] => {
+  const res = JSON.parse(json) as { issues?: JiraIssue[]; data?: { issues?: JiraIssue[] }; errorMessages?: string[] }
+  const issues = res.issues ?? res.data?.issues
+  if (!Array.isArray(issues)) throw new Error(res.errorMessages?.[0] ?? 'Jira answered without an issues list')
+  return issues.map(i => ({
     key: i.key,
     summary: i.fields.summary ?? '',
     status: i.fields.status?.name ?? '',
@@ -48,8 +52,22 @@ export const parseIssues = (json: string): BoardIssue[] => {
       l.type?.inward === 'is blocked by' && l.inwardIssue?.key ? [l.inwardIssue.key] : [],
     ),
     updated: Date.parse(i.fields.updated ?? '') || 0,
-    url: `${new URL(i.self).origin}/browse/${i.key}`,
+    url: site !== undefined ? `${site.replace(/\/+$/, '')}/browse/${i.key}` : i.self !== undefined ? `${new URL(i.self).origin}/browse/${i.key}` : '',
   }))
+}
+
+// An MCP tool's answer as text; a call the server failed throws its message.
+export const mcpText = (r: { content: readonly { type: string; text?: string }[]; isError: boolean }) => {
+  const text = r.content.flatMap(c => (c.type === 'text' && c.text !== undefined ? [c.text] : [])).join('\n')
+  if (!r.isError) return text
+  const message = (() => {
+    try {
+      return (JSON.parse(text) as { message?: unknown }).message
+    } catch {
+      return undefined // not JSON: the text is the message
+    }
+  })()
+  throw new Error(typeof message === 'string' ? message : text || 'the call failed')
 }
 
 export const TRACKER_LISTS = ['inProgress', 'toDo', 'blocked', 'handedOff'] as const
@@ -133,8 +151,10 @@ export const STALE_MS = 30 * 86_400_000
 // A tracker other than Jira is a command the pane runs once per list, with the list's name as its
 // last argument (inProgress, toDo, blocked, handedOff); /work-status-setup writes it.
 export type BoardTracker = { name: string; command: string }
-// jiraInstance wins over tracker when both are set.
-export type BoardProject = { jiraInstance?: string; tracker?: BoardTracker; githubOwners?: string[]; boardUrl?: string; boardName?: string; slackWorkspace?: string; people?: string[] }
+// Jira through the Atlassian MCP connector: the server's name as /mcp lists it, and the site.
+export type BoardJiraMcp = { server: string; site: string }
+// jiraInstance wins over jiraMcp, and either over tracker, when several are set.
+export type BoardProject = { jiraInstance?: string; jiraMcp?: BoardJiraMcp; tracker?: BoardTracker; githubOwners?: string[]; boardUrl?: string; boardName?: string; slackWorkspace?: string; people?: string[] }
 // The project's settings: the longest folder in `projects` that holds `cwd`.
 export const projectFor = (config: { projects?: Record<string, BoardProject> }, cwd: string): BoardProject | null => {
   const folder = Object.keys(config.projects ?? {})

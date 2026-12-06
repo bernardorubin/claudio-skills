@@ -421,7 +421,7 @@ Desktop draws an animated SVG (still under reduced motion); the terminal draws i
 
 A pane beside the chat with the status of your work: your tickets, your PRs and the Slack asks you're waiting on, read live from your tracker and GitHub, so there's nothing to keep in sync. Run `/work-status` to open it.
 
-**What you need:** `gh` signed in (`gh auth login`) for PRs. For tickets, either a `jira-curl` instance (see [`/jira-cli`](#jira-cli)) or any other tracker you can reach from the shell (an API with a key in your keychain, or a CLI you're logged into); `/work-status-setup` connects it. For Slack asks, drafts saved by [`/write-slack-message`](#write-slack-message) into `~/Desktop/slack-drafts/` and marked Sent in the [`/slack-drafts`](#slack-drafts) pane. The buttons run other claudio skills, so they work as those skills do (the Slack ones need the Slack MCP).
+**What you need:** `gh` signed in (`gh auth login`) for PRs. For tickets: Jira through a `jira-curl` instance (see [`/jira-cli`](#jira-cli)) or the Atlassian MCP connector signed in through `/mcp`, or any other tracker you can reach from the shell (an API with a key in your keychain, or a CLI you're logged into); `/work-status-setup` connects it. For Slack asks, drafts saved by [`/write-slack-message`](#write-slack-message) into `~/Desktop/slack-drafts/` and marked Sent in the [`/slack-drafts`](#slack-drafts) pane. The buttons run other claudio skills, so they work as those skills do (the Slack ones need the Slack MCP).
 
 **The header** shows when it last refreshed, **Open <board name>** (your tracker's board, for example "Open Jira Web Board") and **Refresh**, which refetches the tracker and GitHub and rescans your sent drafts right away; otherwise that happens every five minutes, and the drafts every minute.
 
@@ -463,10 +463,11 @@ In every row the key (`ACME-1234`, `web#668`, a Slack thread) is the link that o
 ```
 
 - `jiraInstance`: your `jira-curl` instance, for a project on Jira.
+- `jiraMcp`: Jira through the Atlassian MCP instead, for someone without `jira-curl`: `{ "server": "Atlassian MCP", "site": "https://acme.atlassian.net" }`, the connector's name as `/mcp` lists it and the Jira site. `jiraInstance` wins when both are set.
 - `tracker`: for any other tracker, a name and a command the pane runs once per list with the list's name last (`inProgress`, `toDo`, `blocked`, `handedOff`); it prints a JSON array of `{ key, summary, status, assignee, url, updated, blockedBy }`. `/work-status-setup` writes and tests it, keeps credentials in your keychain or the tool's own login (never in the file), and ships a [GitHub Issues example](skills/work-status-setup/references/github-issues.sh). Leave both out for PRs and Slack asks only.
 - `githubOwners`: the owners whose PRs to show (all of yours when left out).
 - `boardUrl` and `boardName`: the board the Open button opens and names.
-- `slackWorkspace`: the first part of the Slack host (`acme` for `acme.slack.com`), so the pickers only list that workspace's people; `people`: names they always list.
+- `slackWorkspace`: the first part of the Slack host (`acme` for `acme.slack.com`), so the pickers only list that workspace's people; `people`: names they always list, which `/work-status-setup` gathers from your Slack drafts and DMs, the tracker's recent assignees and the repos' recent PR authors.
 
 A source that fails shows its error, in red, in every tab it feeds, and the rest still draws; a `work-status.json` that doesn't parse shows its parse error instead of the setup card. The tracker and GitHub refresh every five minutes only while the pane is open. On by default; turn off the **Work status** option in `/config` to remove it.
 

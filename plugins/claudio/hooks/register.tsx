@@ -2,8 +2,8 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, SessionContextUsage, SessionRateLimit } from 'claude-code'
 
 import type { BoardIssue, BoardPr, BoardSnap, Draft, Flash, RecentPerson, UsageSnap, WaitingRow } from '../types'
-import { JIRA_FIELDS, JQL, STALE_MS, TRACKER_LISTS, parseTrackerList, prLabel, ageOf, groupWaiting, mergePeople, ownersFromRemotes, reasonSummary, parseIssues, parsePrs, peopleOf, pickerPeople, projectFor, repliedPrompt, waitingRowFromDraft, workspaceOf } from './board'
-import type { BoardProject, BoardTracker, WaitingItem } from './board'
+import { JIRA_FIELDS, JQL, STALE_MS, TRACKER_LISTS, mcpText, parseTrackerList, prLabel, ageOf, groupWaiting, mergePeople, ownersFromRemotes, reasonSummary, parseIssues, parsePrs, peopleOf, pickerPeople, projectFor, repliedPrompt, waitingRowFromDraft, workspaceOf } from './board'
+import type { BoardJiraMcp, BoardProject, BoardTracker, WaitingItem } from './board'
 import { MENTION, clipboardScript, labelOf, mentionBlocks, splitDraft } from './slack-html'
 import { captionOf, lookOf, mascotOf, mascotPx, mascotSvg, moodOf, petColor, petFrame, signatureOf } from './pet'
 import type { Mascot } from './pet'
@@ -127,6 +127,8 @@ const expanded = atom({ plugin: 'claudio', key: 'expanded' } as const, [])
 const people = atom({ plugin: 'claudio', key: 'people' } as const, [])
 // Bumped after a dropdown pick: the redraw puts each dropdown back on its action's name.
 const picks = atom({ plugin: 'claudio', key: 'picks' } as const, 0)
+// Why the Slack asks file couldn't be read, shown on the Blocked tab until a scan reads it again.
+const waitingError = atom({ plugin: 'claudio', key: 'waitingError' } as const, null)
 
 const configDir = async ($: EngineInterface) => `${await home($)}/.config/claudio`
 
@@ -144,6 +146,20 @@ const messageOf = (reason: unknown) => (reason instanceof Error ? reason.message
 const jiraSearch = async ($: EngineInterface, instance: string, jql: string) =>
   parseIssues(output(await runCli($, ['jira-curl', instance, 'GET', `/rest/api/3/search/jql?jql=${encodeURIComponent(jql)}&fields=${JIRA_FIELDS}&maxResults=50`]), 'jira-curl'))
 
+// Jira through the Atlassian MCP connector, for a project with no jira-curl instance; the site's host
+// is its cloudId, and the "full" view carries the issue links.
+const jiraMcpSearch = async ($: EngineInterface, mcp: BoardJiraMcp, jql: string) => {
+  try {
+    // connect answers the name call takes, or why the server isn't there (not signed in, unknown)
+    const link = await $.mcp.connect(mcp.server)
+    if (!link.isConnected) throw new Error(link.message)
+    const answer = await $.mcp.call(link.server, 'searchJiraIssuesUsingJql', { cloudId: new URL(mcp.site).host, jql, fields: JIRA_FIELDS.split(','), maxResults: 50, view: 'full' })
+    return parseIssues(mcpText(answer), mcp.site)
+  } catch (e) {
+    throw new Error(`Atlassian MCP: ${messageOf(e)}`)
+  }
+}
+
 // Any other tracker: its command, once per list. Its auth lives where the command reads it (a
 // keychain item, the tool's own login), never in work-status.json.
 const trackerList = async ($: EngineInterface, tracker: BoardTracker, list: string) => {
@@ -155,7 +171,7 @@ const trackerList = async ($: EngineInterface, tracker: BoardTracker, list: stri
 }
 
 // Per-project settings in ~/.config/claudio/work-status.json, picked by the session's folder: which
-// tracker (a jira-curl instance or a tracker command), which GitHub owners' PRs, and the tracker
+// tracker (a jira-curl instance, the Atlassian MCP, or a tracker command), which GitHub owners' PRs, and the tracker
 // board's link. A folder with no entry still gets the pane: PRs from the owners in its git remotes,
 // and the Slack asks. A file that doesn't parse is an error to show, not a project to set up.
 const boardProject = async ($: EngineInterface): Promise<{ project: BoardProject; configured: boolean; error: string | null }> => {
@@ -175,37 +191,38 @@ const boardProject = async ($: EngineInterface): Promise<{ project: BoardProject
   return { project: { githubOwners: remotes?.exitCode === 0 ? ownersFromRemotes(remotes.stdout) : [] }, configured: false, error: null }
 }
 
-// Each list on its own: one failing (a status this Jira lacks, a timeout) shows its error while the
-// others still draw.
+// Each list on its own: one failing (a timeout, an expired sign-in) shows its error while the others
+// still draw.
 const settleLists = async (lists: Promise<BoardIssue[]>[]) => {
   const done = await Promise.allSettled(lists)
   const errors = [...new Set(done.flatMap(d => (d.status === 'rejected' ? [messageOf(d.reason)] : [])))]
   return { lists: done.map(d => (d.status === 'fulfilled' ? d.value : [])), error: errors.length > 0 ? errors.join('; ') : null }
 }
 
+// A Jira with no Blocked status rejects the Blocked list's JQL: that site has nothing blocked.
+const unlessNoBlocked = (lists: Promise<BoardIssue[]>[]) =>
+  lists.map((p, i) => (TRACKER_LISTS[i] === 'blocked' ? p.catch((e: unknown) => (/does not exist for the field 'status'/.test(messageOf(e)) ? [] : Promise.reject(e))) : p))
+
 const refreshBoard = async ($: EngineInterface) => {
   const { project, configured, error } = await boardProject($)
-  const { jiraInstance, tracker, githubOwners = [], boardUrl, boardName, slackWorkspace, people: listed = [] } = project
-  const trackerName = jiraInstance !== undefined ? 'Jira' : (tracker?.name ?? null)
-  const tickets =
-    error !== null
-      ? Promise.resolve({ lists: [], error })
-      : jiraInstance !== undefined
-        ? settleLists(TRACKER_LISTS.map(list => jiraSearch($, jiraInstance, JQL[list])))
-        : tracker !== undefined
-          ? settleLists(TRACKER_LISTS.map(list => trackerList($, tracker, list)))
-          : Promise.resolve({
-              lists: [],
-              error: configured ? 'No tracker set for this project: run /work-status-setup to add one.' : 'No tracker yet: set this project up to see its tickets.',
-            })
+  const { jiraInstance, jiraMcp, tracker, githubOwners = [], boardUrl, boardName, slackWorkspace, people: listed = [] } = project
+  const trackerName = jiraInstance !== undefined || jiraMcp !== undefined ? 'Jira' : (tracker?.name ?? null)
+  const tickets = async (): Promise<{ lists: BoardIssue[][]; error: string | null }> => {
+    if (error !== null) return { lists: [], error }
+    if (jiraInstance !== undefined) return settleLists(unlessNoBlocked(TRACKER_LISTS.map(list => jiraSearch($, jiraInstance, JQL[list]))))
+    if (jiraMcp !== undefined) return settleLists(unlessNoBlocked(TRACKER_LISTS.map(list => jiraMcpSearch($, jiraMcp, JQL[list]))))
+    if (tracker !== undefined) return settleLists(TRACKER_LISTS.map(list => trackerList($, tracker, list)))
+    // no tracker is a choice, not a failure: the pane says so in its ticket tabs
+    return { lists: [], error: null }
+  }
   const owners = githubOwners.flatMap(o => ['--owner', o])
   const github = runCli($, ['gh', 'search', 'prs', '--author=@me', '--state=open', ...owners, '--limit', '50', '--json', 'number,title,url,isDraft,updatedAt,repository']).then(r =>
     parsePrs(output(r, 'gh')),
   )
-  const [t, g] = await Promise.all([tickets, github.then(prs => ({ prs, error: null }), (e: unknown) => ({ prs: [], error: messageOf(e) }))])
+  const [t, g] = await Promise.all([tickets(), github.then(prs => ({ prs, error: null }), (e: unknown) => ({ prs: [], error: messageOf(e) }))])
   const [inProgress = [], toDo = [], blocked = [], handedOff = []] = t.lists
   const snap: BoardSnap = {
-    inProgress,
+    inProgress: inProgress.filter(i => !/^blocked$/i.test(i.status)),
     toDo,
     blocked,
     handedOff,
@@ -228,11 +245,17 @@ const refreshBoard = async ($: EngineInterface) => {
 // holds the sent drafts already read, since sent drafts move to the Trash after a day.
 type WaitingFile = { rows: WaitingRow[]; seen: string[]; people: RecentPerson[] }
 const waitingPath = async ($: EngineInterface) => `${await configDir($)}/waiting-on.json`
-// No file yet is an empty one; a file that doesn't parse throws, so nothing overwrites what's in it.
+// No file yet is an empty one. A file that doesn't parse throws, so nothing overwrites it: that
+// includes an empty file, which is another writer mid-write as often as a broken one.
 const readWaiting = async ($: EngineInterface): Promise<WaitingFile> => {
-  const raw = await $.fs.read(await waitingPath($)).catch(() => '')
-  if (raw.trim() === '') return { rows: [], seen: [], people: [] }
-  const f = JSON.parse(raw) as Partial<WaitingFile>
+  const raw = await $.fs.read(await waitingPath($)).catch(() => null)
+  if (raw === null) return { rows: [], seen: [], people: [] }
+  let f: Partial<WaitingFile>
+  try {
+    f = JSON.parse(raw) as Partial<WaitingFile>
+  } catch {
+    throw new Error("waiting-on.json doesn't parse")
+  }
   if (!Array.isArray(f.rows) || !Array.isArray(f.seen)) throw new Error('waiting-on.json has no rows or seen list')
   return { rows: f.rows, seen: f.seen, people: Array.isArray(f.people) ? f.people : [] }
 }
@@ -270,6 +293,13 @@ const scanSent = async ($: EngineInterface) => {
   })
 }
 
+// A scan whose failure shows on the Blocked tab, and clears once a scan reads the file again.
+const scan = ($: EngineInterface) =>
+  scanSent($).then(
+    () => update($, waitingError, () => null),
+    (e: unknown) => update($, waitingError, () => `Slack asks: ${messageOf(e)}`),
+  )
+
 const markAnswered = async ($: EngineInterface, id: string) => {
   const f = await readWaiting($)
   await writeWaiting($, { ...f, rows: f.rows.filter(r => r.id !== id) })
@@ -299,13 +329,13 @@ const startBoard = async ($: EngineInterface, interactive: boolean) => {
   const savedTab = await $.store.get('workStatusTab').catch(() => undefined)
   if (typeof savedTab === 'string') await update($, tab, () => savedTab)
   // the scan records sent drafts before they go to the Trash, so it runs pane or no pane
-  $.clock.every(60_000, () => void scanSent($).catch(() => undefined))
+  $.clock.every(60_000, () => void scan($))
   // ponytail: the tracker and GitHub calls run only while the pane is up; a webhook if the engine ever takes one
   $.clock.every(300_000, async () => {
     if ((await $.ui.panes()).some(p => p.id === BOARD && p.isPlaced)) await refreshBoard($).catch(() => undefined)
   })
   if (interactive) void refreshBoard($).catch(() => undefined)
-  await scanSent($).catch(e => void $.ui.toast(`Work status can't read its Slack asks: ${messageOf(e)}`))
+  await scan($)
 }
 
 // The buttons put a command in the prompt box; the engine has no call that submits one, so Enter runs it.
@@ -661,6 +691,7 @@ export const register: Register = (on, options) => {
       const recent = await read($, people)
       const unsent = await read($, drafts)
       await read($, picks)
+      const askError = await read($, waitingError)
       const now = await $.clock.now()
       if (snap === null) return <Text color="text-muted">Reading your tickets and PRs…</Text>
 
@@ -865,8 +896,13 @@ export const register: Register = (on, options) => {
             {body()}
           </Box>
         ) : null
+      // a project with no tracker says so in its ticket tabs, muted: it's a choice, not a failure
+      const noTracker =
+        snap.trackerName === null && snap.trackerError === null
+          ? note('No tracker set up.')
+          : null
       // people, each with one line saying what they hold, folding to their rows (five, then Show all)
-      const peopleList = (prefix: string, gs: typeof groups, empty: string, errors: (string | null)[]) => (
+      const peopleList = (prefix: string, gs: typeof groups, empty: string | null, errors: (string | null)[]) => (
         <Box flexDirection="column" gap={0}>
           {failed(...errors)}
           {gs.map(g => {
@@ -904,7 +940,7 @@ export const register: Register = (on, options) => {
               </Box>
             )
           })}
-          {gs.length === 0 && errors.every(error => error === null) && note(empty)}
+          {gs.length === 0 && empty !== null && errors.every(error => error === null) && note(empty)}
         </Box>
       )
       // only a web address opens; a path or a flag in the settings would hand `open` something else
@@ -924,7 +960,7 @@ export const register: Register = (on, options) => {
                 {boardUrl !== null && (
                   <Button key="open-board" label={`↗ Open ${snap.boardName ?? 'board'}`} onPress={() => $.process.run(['open', boardUrl])} />
                 )}
-                <Button key="refresh" label="↻ Refresh" plain dimColor onPress={() => Promise.all([refreshBoard($), scanSent($)]).catch(() => undefined)} />
+                <Button key="refresh" label="↻ Refresh" plain dimColor onPress={() => Promise.all([refreshBoard($), scan($)]).catch(() => undefined)} />
               </Box>
             </Box>
             {!snap.configured && (
@@ -979,6 +1015,7 @@ export const register: Register = (on, options) => {
             {section('progress', () => (
               <Box flexDirection="column" gap={0}>
                 {failed(snap.trackerError, snap.githubError)}
+                {noTracker}
                 {snap.inProgress.map(i =>
                   issueRow(
                     i,
@@ -986,17 +1023,23 @@ export const register: Register = (on, options) => {
                   ),
                 )}
                 {loosePrs.map(prRow)}
-                {inProgressCount === 0 && snap.trackerError === null && snap.githubError === null && note('Nothing in progress. Pick something from To do.')}
+                {inProgressCount === 0 && noTracker === null && snap.trackerError === null && snap.githubError === null && note('Nothing in progress. Pick something from To do.')}
               </Box>
             ))}
-            {section('waiting', () => peopleList('who', blockedGroups, 'Nothing blocked on anyone.', [snap.trackerError, snap.githubError]))}
-            {section('handed', () => peopleList('handed', handedGroups, 'Nothing handed off.', [snap.trackerError]))}
+            {section('waiting', () => peopleList('who', blockedGroups, 'Nothing blocked on anyone.', [snap.trackerError, snap.githubError, askError]))}
+            {section('handed', () => (
+              <Box flexDirection="column">
+                {noTracker}
+                {peopleList('handed', handedGroups, noTracker === null ? 'Nothing handed off.' : null, [snap.trackerError])}
+              </Box>
+            ))}
             {section('todo', () => (
               <Box flexDirection="column" gap={0}>
                 {failed(snap.trackerError)}
+                {noTracker}
                 {toDo.map(i => issueRow(i))}
                 {snap.toDo.length > toDo.length && note(`${snap.toDo.length - toDo.length} more in ${snap.trackerName ?? 'the tracker'}`)}
-                {snap.toDo.length === 0 && snap.trackerError === null && note('Nothing to do. Ask for the next ticket.')}
+                {snap.toDo.length === 0 && noTracker === null && snap.trackerError === null && note('Nothing to do. Ask for the next ticket.')}
               </Box>
             ))}
           </Box>
