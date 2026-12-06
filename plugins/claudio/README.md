@@ -412,7 +412,7 @@ Desktop draws an animated SVG (still under reduced motion); the terminal draws i
 
 A pane beside the chat with where your work stands, read live from Jira and GitHub (nothing to keep in sync):
 
-- **Buttons**: Wrap session, Handoff, Standup and Session status, and a Triage row (All, Slack, Inbox, Figma, Vercel), put that command in the prompt box (press Enter to run it; a mod can fill the box but not submit it).
+- **Buttons**: Ship it, Wrap session, Handoff, Standup, Session status and Weekly summary, and a Triage row (All, Slack, Inbox, Figma, Vercel), put that command in the prompt box of the session the pane is in (press Enter to run it; a mod can fill the box but not submit it). Open rows carry their own: **🚀 Ship it** (`/shipit HPY-1234`) and **🧪 QA** on a Ready for QA ticket, **🔁 Review cycle** on your PRs.
 - **In progress**: your Jira tickets in progress (not Blocked), each with its open PRs, plus draft PRs with no such ticket.
 - **Blocked**, grouped by the person you're waiting on, each row tagged with what it waits for: 💬 a Slack reply to an ask you sent, 🛠️ someone finishing a ticket you reported, 👀 a review or merge of your ready PR, or ⛔ the ticket blocking yours. Each row shows its age, and @names in Slack asks show in purple, as in the drafts pane.
 - **Sections fold**: the ▾ beside a heading folds it shut (the count stays), and folds carry into the next session. **Open <board name>** opens the project's tracker board; **Refresh** refetches Jira and GitHub and rescans sent drafts now.

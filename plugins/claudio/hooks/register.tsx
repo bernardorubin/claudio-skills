@@ -250,10 +250,12 @@ const startBoard = async ($: EngineInterface) => {
 
 // The buttons put a command in the prompt box; the engine has no call that submits one, so Enter runs it.
 const SESSION_COMMANDS = [
+  ['🚀 Ship it', '/shipit'],
   ['🎁 Wrap session', '/wrap-session'],
   ['🤝 Handoff', '/handoff'],
   ['📝 Standup', '/standup'],
   ['🧾 Session status', '/session-status'],
+  ['📊 Weekly summary', '/weekly-summary'],
 ] as const
 const TRIAGE_COMMANDS = [
   ['All', '/super-triage'],
@@ -658,6 +660,15 @@ export const register: Register = (on, options) => {
         )
       }
       const more = (text: string) => text.split('\n').slice(1).filter(l => l.trim() !== '')
+      const fill = (text: string) => void $.prompt.fill({ text, mode: 'replace' })
+      // a row's own skill buttons carry its ticket or PR into the command
+      const actions = (id: string, buttons: [string, string][]) => (
+        <Box key="actions" gap={1} flexWrap="wrap">
+          {buttons.map(([label, command]) => (
+            <Button key={`act-${id}-${command}`} label={label} onPress={() => fill(command)} />
+          ))}
+        </Box>
+      )
       const prRow = (p: BoardPr) =>
         row({
           id: `pr-${p.url}`,
@@ -667,6 +678,7 @@ export const register: Register = (on, options) => {
           details: [
             <Text key="meta" color="text-muted">{`${p.repo}, ${p.isDraft ? 'draft' : 'ready for review'}, updated ${age(p.updated) || 'just now'} ago`}</Text>,
             <Link key="open" href={p.url} label="Open on GitHub" />,
+            actions(`pr-${p.url}`, [['🔁 Review cycle', `/review-cycle ${p.url}`]]),
           ],
         })
       const issueRow = (i: BoardIssue, prs: BoardPr[] = []) =>
@@ -684,6 +696,10 @@ export const register: Register = (on, options) => {
               </Box>
             )),
             <Link key="open" href={i.url} label="Open in Jira" />,
+            actions(`issue-${i.key}`, [
+              ['🚀 Ship it', `/shipit ${i.key}`],
+              ...(/ready for qa/i.test(i.status) ? [['🧪 QA', `/qa ${i.key}`] as [string, string]] : []),
+            ]),
           ],
         })
 
@@ -741,7 +757,7 @@ export const register: Register = (on, options) => {
             )}
             <Box gap={1} flexWrap="wrap">
               {SESSION_COMMANDS.map(([label, command], i) => (
-                <Button key={`cmd-${command}`} label={label} variant={i === 0 ? 'primary' : 'secondary'} onPress={() => void $.prompt.fill({ text: command, mode: 'replace' })} />
+                <Button key={`cmd-${command}`} label={label} variant={i === 0 ? 'primary' : 'secondary'} onPress={() => fill(command)} />
               ))}
             </Box>
             <Box gap={1} flexWrap="wrap" alignItems="center">
@@ -800,6 +816,7 @@ export const register: Register = (on, options) => {
                           ...(item.url === ''
                             ? []
                             : [<Link key="open" href={item.url} label={item.reason === 'reply' ? 'Open in Slack' : item.label.includes('#') ? 'Open on GitHub' : 'Open in Jira'} />]),
+                          ...(item.reason === 'review' ? [actions(`wait-${item.url}`, [['🔁 Review cycle', `/review-cycle ${item.url}`]])] : []),
                           ...(item.rowId === undefined
                             ? []
                             : [

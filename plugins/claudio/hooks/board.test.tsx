@@ -162,6 +162,11 @@ test('the board lists work in progress, what waits on whom and what is next, and
   const opened = await $.ui.mount({ plugin: 'claudio', surface: 'desktop', ...PANE })
   const links = (await opened.findAll({ type: 'Link' })).map(l => String(l.props.label))
   expect(links).toEqual(expect.arrayContaining(['web#668', 'Open in Jira']))
+  // an open ticket carries its key into Ship it; the top row has Ship it for the current work
+  await opened.press({ key: 'act-issue-HPY-7100-/shipit HPY-7100' })
+  expect(filled).toEqual(['/shipit HPY-7100'])
+  expect(await opened.find({ key: 'cmd-/shipit' })).toBeDefined()
+  filled.length = 0
   await opened.unmount()
   const ui = await $.ui.mount({ plugin: 'claudio', surface: 'desktop', ...PANE })
   expect(JSON.parse(files.get('/Users/test/.config/claudio/waiting-on.json') ?? '{}').seen).toEqual(['nick-1205-1143.md'])
