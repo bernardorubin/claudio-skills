@@ -39,6 +39,7 @@ Mod UI gotchas (each cost a round trip in the desktop app):
 - `Text` colors must be the theme's keys (`error`, `warning`, `success`, `merged`, `suggestion`, `inactive`); token names like `text-danger` or `text-accent` draw white there.
 - A `Button` holds only strings and `Text`; a `Box` inside one makes the engine refuse the whole render, and the test kit doesn't catch it.
 - A `Select`'s `label` always draws muted, and a pick stays shown until a redraw: put the action's name in the unpicked option and bump an atom on pick.
+- To run a slash command from a mod (a button), use `$.command.run({ command, args })`: `$.prompt.submit` refuses text starting with `/`. A `command.run` hook can't run another command itself (it would wait on its own turn); schedule it with `$.clock.after`, and test it with `mock.clock(...).advance`.
 - `$.mcp.call` reaches only servers `/mcp` lists (plugin servers like `plugin:atlassian:atlassian`), not the desktop app's own claude.ai connectors; resolve the name with `$.mcp.connect` first.
 - In tests, a missing file is `on('fs.read', () => ({ deny: 'ENOENT' }))`, not an empty value. A dev copy picks up code only after `/reload-plugins`; for a live check, ask the user to press the pane's Refresh rather than wait on a timer.
 
