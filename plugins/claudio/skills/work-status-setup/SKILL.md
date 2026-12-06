@@ -1,6 +1,6 @@
 ---
 name: work-status-setup
-description: Use when the user wants claudio's /work-status pane set up for the current project, or presses the pane's "Set up this project" button. Asks which GitHub owners' PRs to show, which tracker the tickets come from (Jira through jira-curl, or any other tracker, such as Linear, Asana or GitHub Issues, through a small script it writes and tests), which board link to open and which Slack workspace, then writes the project's entry in ~/.config/claudio/work-status.json. Triggers on "/work-status-setup", "set up the board for this project", "configure the board here", "make the board read <tracker>".
+description: Use when the user wants claudio's /work-status pane set up for the current project, or presses the pane's "Set up this project" button. Asks which GitHub owners' PRs to show, which tracker the tickets come from (Jira through jira-curl, or any other tracker, such as Linear, Asana or GitHub Issues, through a small script it writes and tests), which board link to open and which Slack workspace, then writes the project's entry in ~/.config/claudio/work-status.json. Triggers on "/work-status-setup", "set up work status here", "set up work status for this project", "make work status read <tracker>".
 ---
 
 # Work status setup
@@ -71,11 +71,13 @@ name as its last argument, every few minutes. It must:
   or the tool's own CLI login, never written into the script or `work-status.json`. If the tracker has
   no stored credentials yet, ask the user to add the keychain item themselves, and stop there.
 
-Write it to `~/.config/claudio/work-status/<project>.sh` (`chmod +x`), from the tracker's API or CLI as
-the project's docs describe it. [`references/github-issues.sh`](references/github-issues.sh) is a
-worked example for GitHub Issues. Then run each of the four lists and show the user what each
-printed (count, the first key and status) before writing the settings; fix the script until all
-four run. Set `"tracker": { "name": "<Tracker>", "command": "~/.config/claudio/work-status/<project>.sh" }`.
+Draft it from the tracker's API or CLI as the project's docs describe it, then **show the user the
+whole script and get a yes before saving it**: the pane runs it every few minutes, outside Claude's
+permission prompts. Save it to `~/.config/claudio/work-status/<project>.sh` (`chmod +x`). [`references/github-issues.sh`](references/github-issues.sh) is a
+worked example for GitHub Issues. Then run each of the four lists the way the pane runs it, with the pane's narrow PATH:
+`env PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin" /bin/zsh -c '<command> inProgress'`
+(a tool outside that PATH needs its absolute path in the script). Show the user what each printed
+(count, the first key and status) before writing the settings; fix the script until all four run. Set `"tracker": { "name": "<Tracker>", "command": "~/.config/claudio/work-status/<project>.sh" }`.
 
 ## Step 4: The board link
 
@@ -102,12 +104,13 @@ the drafts' links and offer them.
 grep -rhoE 'https://[a-z0-9.-]+\.slack\.com' ~/Desktop/slack-drafts | sort | uniq -c | sort -rn
 ```
 
-`slackWorkspace` is the host's first part (`grid-happyring` for `grid-happyring.enterprise.slack.com`).
+`slackWorkspace` is the host's first part (`acme` for `acme.enterprise.slack.com`).
 Then ask, optionally, for people the pickers should always list (`people`: names as Slack shows them).
 
 ## Step 6: Write it
 
-Read `~/.config/claudio/work-status.json` (create it as `{ "projects": {} }` if missing), set
+Read `~/.config/claudio/work-status.json` (create it as `{ "projects": {} }` if missing; if it
+exists but doesn't parse, show the parse error and stop: never recreate it), set
 `projects["<folder>"]` to the answers, leave every other project as it was, and write it back
 with two-space indentation. Show the entry you wrote.
 
@@ -119,4 +122,6 @@ Then tell the user to press **Refresh** in the pane (or run `/work-status`) to s
   `~/.config/claudio/work-status/`.
 - Never stores, prints or changes credentials: a jira-curl instance is set up with
   `jira-curl init <name>`, a keychain item by the user. Point them at the step and stop there.
-- A tracker script only reads: no request that creates, moves or edits a ticket.
+- A tracker script only reads: no request that creates, moves or edits a ticket. It calls only the
+  tracker's own API host or its CLI, installs and sources nothing, sends its credentials nowhere
+  else, and never runs with `set -x` or `curl -v` (they print the token).

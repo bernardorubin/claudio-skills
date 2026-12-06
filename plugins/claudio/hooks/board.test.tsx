@@ -17,43 +17,65 @@ const pr = (repo: string, number: number, title: string, isDraft = false) => ({
   repository: { nameWithOwner: repo },
 })
 
-test('reads Jira issues and GitHub PRs', async () => {
-  const blocked = issue('HPY-2', 'Blocked', 'Bernardo', { issuelinks: [{ type: { inward: 'is blocked by' }, inwardIssue: { key: 'HPY-9' } }, { type: { inward: 'relates to' }, outwardIssue: { key: 'HPY-8' } }] })
-  const [a, b] = parseIssues(JSON.stringify({ issues: [issue('HPY-1', 'In Progress', null), blocked] }))
-  expect(a).toEqual({ key: 'HPY-1', summary: 'HPY-1 summary', status: 'In Progress', assignee: null, blockedBy: [], updated: Date.parse('2026-12-04T10:00:00.000-0600'), url: 'https://acme.atlassian.net/browse/HPY-1' })
-  expect(b?.blockedBy).toEqual(['HPY-9'])
-  const [p, q] = parsePrs(JSON.stringify([pr('acme/web', 12, 'HPY-1: Fix the thing'), pr('acme/api', 3, 'Tidy logs', true)]))
-  expect(p).toMatchObject({ repo: 'acme/web', number: 12, ticket: 'HPY-1', isDraft: false })
-  expect(q).toMatchObject({ ticket: null, isDraft: true })
+const emptySnap = (): BoardSnap => ({
+  inProgress: [],
+  toDo: [],
+  blocked: [],
+  handedOff: [],
+  prs: [],
+  trackerName: 'Jira',
+  trackerError: null,
+  githubError: null,
+  boardUrl: null,
+  boardName: null,
+  slackWorkspace: null,
+  people: [],
+  configured: true,
+  owners: [],
+  at: 0,
 })
 
-test('a sent draft that tags someone or asks a question waits on a reply', async () => {
-  const tagged = '---\npost_in: [#team thread](https://x.slack.com/archives/C1/p1)\ntag: [Nick Conn](https://x.slack.com/team/U1), [Conrad R](https://x.slack.com/team/U2)\n---\n@Nick @Conrad can one of you rotate [the keys](https://x.test)?\n\nWhy: ...'
-  expect(waitingRowFromDraft('nick-1205-1143.md', tagged, 5)).toEqual({
-    id: 'nick-1205-1143.md',
-    who: 'Nick Conn, Conrad R',
-    what: '@Nick @Conrad can one of you rotate the keys?',
-    text: '@Nick @Conrad can one of you rotate the keys?\n\nWhy: ...',
+test('reads Jira issues and GitHub PRs, and a Jira error is an error', async () => {
+  const blocked = issue('ACME-2', 'Blocked', 'Ari', { issuelinks: [{ type: { inward: 'is blocked by' }, inwardIssue: { key: 'ACME-9' } }, { type: { inward: 'relates to' }, outwardIssue: { key: 'ACME-8' } }] })
+  const [a, b] = parseIssues(JSON.stringify({ issues: [issue('ACME-1', 'In Progress', null), blocked] }))
+  expect(a).toEqual({ key: 'ACME-1', summary: 'ACME-1 summary', status: 'In Progress', assignee: null, blockedBy: [], updated: Date.parse('2026-12-04T10:00:00.000-0600'), url: 'https://acme.atlassian.net/browse/ACME-1' })
+  expect(b?.blockedBy).toEqual(['ACME-9'])
+  const [p, q] = parsePrs(JSON.stringify([pr('acme/web', 12, 'ACME-1: Fix the thing'), pr('acme/api', 3, 'Tidy logs', true)]))
+  expect(p).toMatchObject({ repo: 'acme/web', number: 12, ticket: 'ACME-1', isDraft: false })
+  expect(q).toMatchObject({ ticket: null, isDraft: true })
+  // jira-curl exits 0 on an HTTP error; the error body must not read as "no tickets"
+  expect(() => parseIssues('{"errorMessages":["The value \'Blocked\' does not exist for the field \'status\'."]}')).toThrow("The value 'Blocked' does not exist")
+})
+
+test('a sent draft that tags someone or asks a question waits on a reply, and where it went', async () => {
+  const tagged = '---\npost_in: [#team thread](https://x.slack.com/archives/C1/p1)\ntag: [Sam Lee](https://x.slack.com/team/U1), [Raj P](https://x.slack.com/team/U2)\n---\n@Sam @Raj can one of you check [the deploy](https://x.test)?\n\nWhy: ...'
+  expect(waitingRowFromDraft('sam-1205-1143.md', tagged, 5)).toEqual({
+    id: 'sam-1205-1143.md',
+    who: 'Sam Lee, Raj P',
+    what: '@Sam @Raj can one of you check the deploy?',
+    text: '@Sam @Raj can one of you check the deploy?\n\nWhy: ...',
     where: '#team thread',
     whereUrl: 'https://x.slack.com/archives/C1/p1',
     since: 5,
   })
-  expect(waitingRowFromDraft('jose-1204-1813.md', 'Is #1084 ready for prod?', 7)).toMatchObject({ who: 'Jose', where: '', whereUrl: '' })
+  expect(waitingRowFromDraft('ana-1204-1813.md', 'Is #1084 ready for prod?', 7)).toMatchObject({ who: 'Ana', where: '', whereUrl: '' })
   expect(waitingRowFromDraft('dana-1205-1000.md', 'Fixed and live on prod, thanks for the report.', 7)).toBeNull()
+  // a question mark inside a link isn't a question
+  expect(waitingRowFromDraft('dana-1205-1001.md', 'Fixed, see [the thread](https://x.slack.com/archives/C1/p1?thread_ts=1.2).', 7)).toBeNull()
   // no thread link: the row opens the first tagged person's profile
-  const dm = '---\npost_in: group DM with Nick and Conrad\ntag: [Nick Conn](https://x.slack.com/team/U1)\n---\n@Nick can you rotate?'
-  expect(waitingRowFromDraft('nick-1.md', dm, 1)).toMatchObject({ where: 'group DM with Nick and Conrad', whereUrl: 'https://x.slack.com/team/U1' })
-  expect(['#team-software thread on your rotation message', 'group DM with Nick and Conrad', 'DM to Dana', ''].map(placeOf)).toEqual(['#team-software', 'Group DM', 'DM', 'Slack'])
-  expect(ownersFromRemotes('origin\tgit@github.com:happy-health/hpy-api.git (fetch)\nup\thttps://github.com/acme/web.git (push)\nx\tgit@gitlab.com:o/r.git')).toEqual(['happy-health', 'acme'])
+  const dm = '---\npost_in: group DM with Sam and Raj\ntag: [Sam Lee](https://x.slack.com/team/U1)\n---\n@Sam can you check?'
+  expect(waitingRowFromDraft('sam-1.md', dm, 1)).toMatchObject({ where: 'group DM with Sam and Raj', whereUrl: 'https://x.slack.com/team/U1' })
+  expect(['#eng thread on your deploy message', 'group DM with Sam and Raj', 'DM to Dana', ''].map(placeOf)).toEqual(['#eng', 'Group DM', 'DM', 'Slack'])
+  expect(ownersFromRemotes('origin\tgit@github.com:acme-org/api.git (fetch)\nup\thttps://github.com/acme/web.git (push)\nx\tgit@gitlab.com:o/r.git')).toEqual(['acme-org', 'acme'])
 })
 
 test('groups what waits on whom, oldest first, and leaves in-progress PRs out', async () => {
   const snap: BoardSnap = {
-    inProgress: parseIssues(JSON.stringify({ issues: [issue('HPY-1', 'In Progress', 'Bernardo')] })),
+    inProgress: parseIssues(JSON.stringify({ issues: [issue('ACME-1', 'In Progress', 'Ari')] })),
     toDo: [],
-    blocked: parseIssues(JSON.stringify({ issues: [issue('HPY-2', 'Blocked', 'Bernardo')] })),
-    handedOff: parseIssues(JSON.stringify({ issues: [issue('HPY-3', 'To Do', 'Jose')] })),
-    prs: parsePrs(JSON.stringify([pr('acme/web', 12, 'HPY-1: Fix the thing'), pr('acme/api', 3, 'HPY-5: Add the field')])),
+    blocked: parseIssues(JSON.stringify({ issues: [issue('ACME-2', 'Blocked', 'Ari')] })),
+    handedOff: parseIssues(JSON.stringify({ issues: [issue('ACME-3', 'To Do', 'Ana')] })),
+    prs: parsePrs(JSON.stringify([pr('acme/web', 12, 'ACME-1: Fix the thing'), pr('acme/api', 3, 'ACME-5: Add the field')])),
     trackerName: 'Jira',
     trackerError: null,
     githubError: null,
@@ -65,30 +87,33 @@ test('groups what waits on whom, oldest first, and leaves in-progress PRs out', 
     owners: [],
     at: 0,
   }
-  const groups = groupWaiting(snap, [{ id: 'nick-1.md', who: 'Nick', what: 'rotate?', where: '#team', whereUrl: 'https://x', since: 1 }])
-  expect(groups.map(g => g.person)).toEqual(['Nick', 'Jose', 'Unknown blocker', 'Reviewers'])
+  const groups = groupWaiting(snap, [{ id: 'sam-1.md', who: 'Sam', what: 'check?', text: 'check?', where: '#team', whereUrl: 'https://x', since: 1 }])
+  expect(groups.map(g => g.person)).toEqual(['Sam', 'Ana', 'Unknown blocker', 'Reviewers'])
   expect(groups.map(g => g.items[0]?.reason)).toEqual(['reply', 'finish', 'blocked', 'review'])
-  expect(groups[0]?.items[0]).toMatchObject({ rowId: 'nick-1.md', label: '#team' })
+  expect(groups[0]?.items[0]).toMatchObject({ rowId: 'sam-1.md', label: '#team' })
   expect(groups[3]?.items.map(i => i.label)).toEqual(['api#3'])
   expect([ageOf(0, 10), ageOf(1, 30 * 60_000), ageOf(1, 5 * 3_600_000), ageOf(1, 3 * 86_400_000)]).toEqual(['', '30m', '5h', '3d'])
 })
 
-test('drops waiting rows older than 30 days, and picks the project by folder', async () => {
+test('drops Slack asks older than 30 days, lists who the pickers offer, and picks the project by folder', async () => {
   const day = 86_400_000
   const rows = [
-    { id: 'a.md', who: 'Nick', what: 'old ask?', where: '', whereUrl: '', since: 1 * day },
-    { id: 'b.md', who: 'Nick', what: 'new ask?', where: '', whereUrl: '', since: 40 * day },
+    { id: 'a.md', who: 'Sam', what: 'old ask?', text: 'old ask?', where: '', whereUrl: '', since: 1 * day },
+    { id: 'b.md', who: 'Sam', what: 'new ask?', text: 'new ask?', where: '', whereUrl: '', since: 40 * day },
   ]
   expect(groupWaiting(null, rows, 41 * day)[0]?.items.map(i => i.rowId)).toEqual(['b.md'])
   expect(groupWaiting(null, rows)[0]?.items).toHaveLength(2)
-  expect(peopleOf('nick-1205-1143.md', '---\ntag: [Nick Conn](https://x/U1), [Jo Ann](https://x/U2)\n---\nhi')).toEqual(['Nick Conn', 'Jo Ann'])
-  expect([peopleOf('jose-1204-1813.md', 'hi'), peopleOf('team-software-1205-1150.md', 'hi')]).toEqual([['Jose'], []])
-  // the picker keeps the project's workspace (and drafts with no Slack link), plus Jira and the project's list
+  // only Slack asks age out: a PR still waiting on review after a month stays
+  const oldPr = { ...emptySnap(), prs: parsePrs(JSON.stringify([{ ...pr('acme/api', 3, 'Tidy logs'), updatedAt: '2026-01-01T00:00:00Z' }])) }
+  expect(groupWaiting(oldPr, [], Date.parse('2026-12-01T00:00:00Z')).map(g => g.person)).toEqual(['Reviewers'])
+  expect(peopleOf('sam-1205-1143.md', '---\ntag: [Sam Lee](https://x/U1), [Jo Ann](https://x/U2)\n---\nhi')).toEqual(['Sam Lee', 'Jo Ann'])
+  expect([peopleOf('ana-1204-1813.md', 'hi'), peopleOf('web-eng-1205-1150.md', 'hi')]).toEqual([['Ana'], []])
+  // the picker keeps the project's workspace (and drafts with no Slack link), plus handed-off assignees and the project's list
   const snapFor = (slackWorkspace: string | null): BoardSnap => ({
     inProgress: [],
     toDo: [],
     blocked: [],
-    handedOff: parseIssues(JSON.stringify({ issues: [issue('HPY-3', 'To Do', 'Jose')] })),
+    handedOff: parseIssues(JSON.stringify({ issues: [issue('ACME-3', 'To Do', 'Ana')] })),
     prs: [],
     trackerName: 'Jira',
     trackerError: null,
@@ -96,28 +121,28 @@ test('drops waiting rows older than 30 days, and picks the project by folder', a
     boardUrl: null,
     boardName: null,
     slackWorkspace,
-    people: ['Alexa'],
+    people: ['Maya'],
     configured: true,
     owners: [],
     at: 0,
   })
   const drafted = [
-    { name: 'Nick Conn', at: 9, workspace: 'grid-happyring.enterprise.slack.com' },
-    { name: 'Sam', at: 8, workspace: 'acme.slack.com' },
+    { name: 'Sam Lee', at: 9, workspace: 'acme-grid.enterprise.slack.com' },
+    { name: 'Kim', at: 8, workspace: 'other.slack.com' },
     { name: 'Dana', at: 7 },
   ]
-  expect(pickerPeople(snapFor('grid-happyring'), drafted, [])).toEqual(['Jose', 'Nick Conn', 'Dana', 'Alexa']) // newest first; Sam is another workspace
-  expect(pickerPeople(snapFor(null), drafted, [])).toContain('Sam')
-  expect(workspaceOf('---\npost_in: [#eng](https://grid-happyring.enterprise.slack.com/archives/C1/p1)\n---\nhi')).toBe('grid-happyring.enterprise.slack.com')
-  expect(mergePeople([{ name: 'Nick', at: 1 }, { name: 'Jose', at: 2 }], [{ name: 'Nick Conn', at: 3 }, { name: 'Jose', at: 1 }])).toEqual([
-    { name: 'Nick Conn', at: 3 },
-    { name: 'Jose', at: 2 },
+  expect(pickerPeople(snapFor('acme-grid'), drafted, [])).toEqual(['Ana', 'Sam Lee', 'Dana', 'Maya']) // newest first; Kim is another workspace
+  expect(pickerPeople(snapFor(null), drafted, [])).toContain('Kim')
+  expect(workspaceOf('---\npost_in: [#eng](https://acme-grid.enterprise.slack.com/archives/C1/p1)\n---\nhi')).toBe('acme-grid.enterprise.slack.com')
+  expect(mergePeople([{ name: 'Sam', at: 1 }, { name: 'Ana', at: 2 }], [{ name: 'Sam Lee', at: 3 }, { name: 'Ana', at: 1 }])).toEqual([
+    { name: 'Sam Lee', at: 3 },
+    { name: 'Ana', at: 2 },
   ])
-  const config = { jiraInstance: 'old', projects: { '/u/apps/happy': { jiraInstance: 'happy', githubOwners: ['happy-health'] }, '/u/apps/client': { githubOwners: ['client-org'] } } }
-  expect(projectFor(config, '/u/apps/happy/hpy-api')).toEqual({ jiraInstance: 'happy', githubOwners: ['happy-health'] })
+  const config = { projects: { '/u/apps/acme': { jiraInstance: 'acme', githubOwners: ['acme-org'] }, '/u/apps/client': { githubOwners: ['client-org'] } } }
+  expect(projectFor(config, '/u/apps/acme/api')).toEqual({ jiraInstance: 'acme', githubOwners: ['acme-org'] })
   expect(projectFor(config, '/u/apps/client/site')?.jiraInstance).toBeUndefined()
-  expect(projectFor(config, '/u/apps/happyish')?.jiraInstance).toBe('old')
-  expect(projectFor({ projects: config.projects }, '/u/elsewhere')).toBeNull()
+  expect(projectFor(config, '/u/apps/acmeish')).toBeNull()
+  expect(projectFor(config, '/u/elsewhere')).toBeNull()
 })
 
 const PANE = {
@@ -127,13 +152,13 @@ const PANE = {
 }
 const ok = (stdout: string) => ({ value: { exitCode: 0, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } })
 const SENT = '/Users/test/Desktop/slack-drafts/sent'
-const ASK = '---\npost_in: [#team-software thread](https://x.slack.com/archives/C1/p1)\ntag: [Nick Conn](https://x.slack.com/team/U1)\n---\n@Nick can you rotate the backend keys?'
+const ASK = '---\npost_in: [#eng thread](https://x.slack.com/archives/C1/p1)\ntag: [Sam Lee](https://x.slack.com/team/U1)\n---\n@Sam can you check the deploy?'
 
-test('the board lists work in progress, what waits on whom and what is next, and its buttons fill the prompt', async ($, on) => {
+test('the pane lists work in progress, what waits on whom and what is next, and its buttons fill the prompt', async ($, on) => {
   mock.clock(on, { now: Date.parse('2026-12-05T20:00:00Z') })
   const files = new Map<string, string>([
     ['/Users/test/.config/claudio/work-status.json', JSON.stringify({ projects: { '/Users/test': { jiraInstance: 'acme', githubOwners: ['acme'], boardUrl: 'https://acme.atlassian.net/jira/board/1', boardName: 'Jira Web Board' } } })],
-    [`${SENT}/nick-1205-1143.md`, ASK],
+    [`${SENT}/sam-1205-1143.md`, ASK],
   ])
   const filled: string[] = []
   on('env.get', ($, e) => ({ value: e.name === 'HOME' ? '/Users/test' : undefined }))
@@ -142,22 +167,22 @@ test('the board lists work in progress, what waits on whom and what is next, and
     files.set(e.path, e.text)
     return { value: undefined }
   })
-  on('fs.list', ($, e) => ({ value: e.path === SENT ? [{ name: 'nick-1205-1143.md', kind: 'file' as const, size: ASK.length, mtimeMs: Date.parse('2026-12-05T17:45:00Z'), isLink: false }] : [] }))
+  on('fs.list', ($, e) => ({ value: e.path === SENT ? [{ name: 'sam-1205-1143.md', kind: 'file' as const, size: ASK.length, mtimeMs: Date.parse('2026-12-05T17:45:00Z'), isLink: false }] : [] }))
   const runs: string[][] = []
   on('process.run', ($, e) => {
     runs.push([...e.argv])
     if (e.argv[0] === 'jira-curl') {
       const jql = decodeURIComponent(/jql=([^&]+)/.exec(e.argv[3] ?? '')?.[1] ?? '')
       const issues = jql.includes('"In Progress"')
-        ? [issue('HPY-7100', 'Ready for Review', 'Bernardo')]
+        ? [issue('ACME-7100', 'Ready for Review', 'Ari')]
         : jql.includes('"To Do"')
-          ? [issue('HPY-7110', 'To Do', 'Bernardo')]
+          ? [issue('ACME-7110', 'To Do', 'Ari')]
           : jql.includes('reporter')
-            ? [issue('HPY-7103', 'To Do', 'Jose')]
+            ? [issue('ACME-7103', 'To Do', 'Ana')]
             : []
       return ok(JSON.stringify({ issues }))
     }
-    if (e.argv[0] === 'gh') return ok(JSON.stringify([pr('acme/web', 668, 'HPY-7100: Count nights', true), pr('acme/api', 41, 'Keep the pet')]))
+    if (e.argv[0] === 'gh') return ok(JSON.stringify([pr('acme/web', 668, 'ACME-7100: Count nights', true), pr('acme/api', 41, 'Keep the pet')]))
     return ok('')
   })
   on('prompt.fill', ($, e) => {
@@ -168,7 +193,7 @@ test('the board lists work in progress, what waits on whom and what is next, and
   on('ui.toast', () => ({ value: undefined }))
   on('session.cwd', () => ({ value: '/Users/test' }))
   const stored = new Map<string, unknown>()
-  on('store.get', ($, e) => ({ value: e.key === 'boardFolded' || e.key === 'boardTab' ? undefined : true }))
+  on('store.get', ($, e) => ({ value: e.key === 'workStatusFolded' || e.key === 'workStatusTab' ? undefined : true }))
   on('store.set', ($, e) => {
     stored.set(e.key, e.value)
     return { value: undefined }
@@ -188,63 +213,63 @@ test('the board lists work in progress, what waits on whom and what is next, and
 
   const ui0 = await $.ui.mount({ plugin: 'claudio', surface: 'desktop', ...PANE })
   const missing: string[] = []
-  for (const text of ['🔨 In progress', '🚧 Blocked', '📋 To do', 'HPY-7100 summary']) {
+  for (const text of ['🔨 In progress', '🚧 Blocked', '📋 To do', 'ACME-7100 summary']) {
     if ((await ui0.find({ type: 'Text', text })) === undefined) missing.push(text)
   }
   expect(missing).toEqual([])
   // the board opens on In progress; the other tabs' lists aren't drawn
-  expect(await ui0.find({ type: 'Text', text: 'HPY-7110 summary' })).toBeUndefined()
-  expect(await ui0.find({ type: 'Text', text: 'Nick Conn' })).toBeUndefined()
-  // opening a ticket shows its PRs and links; the draft PR sits under its ticket
+  expect(await ui0.find({ type: 'Text', text: 'ACME-7110 summary' })).toBeUndefined()
+  expect(await ui0.find({ type: 'Text', text: 'Sam Lee' })).toBeUndefined()
+  // the header names the project's board, and a Triage pick fills the prompt
   expect((await ui0.find({ key: 'open-board' }))?.props.label).toBe('↗ Open Jira Web Board')
   await ui0.select({ key: 'triage', value: '/vercel-triage' })
   expect(filled).toEqual(['/vercel-triage'])
   // Handle a message lists the people you messaged lately; a pick hands their name to /handle-slack
   const picker = await ui0.find({ key: 'handle-who' })
-  expect((picker?.props.options as { value: string }[]).map(o => o.value)).toEqual(['', 'Nick Conn', 'Jose', '__someone_else__'])
-  await ui0.select({ key: 'review-who', value: 'Jose' })
-  expect(filled.pop()).toBe('/review-and-promote Jose')
-  await ui0.select({ key: 'handle-who', value: 'Nick Conn' })
-  expect(filled).toEqual(['/vercel-triage', '/handle-slack Nick Conn'])
+  expect((picker?.props.options as { value: string }[]).map(o => o.value)).toEqual(['', 'Sam Lee', 'Ana', '__someone_else__'])
+  await ui0.select({ key: 'review-who', value: 'Ana' })
+  expect(filled.pop()).toBe('/review-and-promote Ana')
+  await ui0.select({ key: 'handle-who', value: 'Sam Lee' })
+  expect(filled).toEqual(['/vercel-triage', '/handle-slack Sam Lee'])
   filled.length = 0
   await ui0.press({ key: 'tab-waiting' })
   await ui0.unmount()
   const blocked = await $.ui.mount({ plugin: 'claudio', surface: 'desktop', ...PANE })
-  for (const text of ['Nick Conn', 'Reviewers', '1 Slack reply', '@Nick can you rotate the backend keys?']) {
+  for (const text of ['Sam Lee', 'Reviewers', '1 Slack reply', '@Sam can you check the deploy?']) {
     if ((await blocked.find({ type: 'Text', text })) === undefined) missing.push(text)
   }
   expect(missing).toEqual([])
-  expect(await blocked.find({ type: 'Text', text: '@Nick' })).toBeDefined() // mentions drawn apart, in purple
-  expect(await blocked.find({ type: 'Text', text: 'HPY-7100 summary' })).toBeUndefined()
+  expect(await blocked.find({ type: 'Text', text: '@Sam' })).toBeDefined() // mentions drawn apart, in purple
+  expect(await blocked.find({ type: 'Text', text: 'ACME-7100 summary' })).toBeUndefined()
   // a row's key is the link to its PR, ticket or thread
   expect((await blocked.findAll({ type: 'Link' })).map(l => String(l.props.label))).toContain('api#41')
   // a ticket you handed off waits under Handed off, not Blocked
-  expect(await blocked.find({ type: 'Text', text: 'Jose' })).toBeUndefined()
+  expect(await blocked.find({ type: 'Text', text: 'Ana' })).toBeUndefined()
   await blocked.press({ key: 'tab-handed' })
   await blocked.unmount()
   const handed = await $.ui.mount({ plugin: 'claudio', surface: 'desktop', ...PANE })
-  for (const text of ['Jose', '1 ticket to finish', '● To Do']) {
+  for (const text of ['Ana', '1 ticket to finish', '● To Do']) {
     if ((await handed.find({ type: 'Text', text })) === undefined) missing.push(text)
   }
   expect(missing).toEqual([])
   await handed.press({ key: 'tab-progress' })
   await handed.unmount()
   const progress = await $.ui.mount({ plugin: 'claudio', surface: 'desktop', ...PANE })
-  await progress.press({ key: 'toggle-issue-HPY-7100' })
+  await progress.press({ key: 'toggle-issue-ACME-7100' })
   await progress.unmount()
+  // opening a ticket shows its PRs and links; the draft PR sits under its ticket
   const opened = await $.ui.mount({ plugin: 'claudio', surface: 'desktop', ...PANE })
   const links = (await opened.findAll({ type: 'Link' })).map(l => String(l.props.label))
   expect(links).toContain('web#668')
-  expect(links).toContain('HPY-7100') // the key opens the ticket
-  // an open ticket carries its key into Ship it; the top row has Ship it for the current work
-  await opened.press({ key: 'act-issue-HPY-7100-/shipit HPY-7100' })
-  expect(filled).toEqual(['/shipit HPY-7100'])
+  expect(links).toContain('ACME-7100') // the key opens the ticket
+  // an open ticket carries its key into Ship it; the top row has a plain Ship it
+  await opened.press({ key: 'act-issue-ACME-7100-/shipit ACME-7100' })
+  expect(filled).toEqual(['/shipit ACME-7100'])
   expect(await opened.find({ key: 'cmd-/shipit' })).toBeDefined()
-  expect(filled).toEqual(['/shipit HPY-7100'])
   filled.length = 0
   await opened.unmount()
   const ui = await $.ui.mount({ plugin: 'claudio', surface: 'desktop', ...PANE })
-  expect(JSON.parse(files.get('/Users/test/.config/claudio/waiting-on.json') ?? '{}').seen).toEqual(['nick-1205-1143.md'])
+  expect(JSON.parse(files.get('/Users/test/.config/claudio/waiting-on.json') ?? '{}').seen).toEqual(['sam-1205-1143.md'])
 
   await ui.press({ key: 'cmd-/wrap-session' })
   expect(filled).toEqual(['/wrap-session'])
@@ -256,26 +281,26 @@ test('the board lists work in progress, what waits on whom and what is next, and
   await ui.press({ key: 'tab-todo' })
   await ui.unmount()
   const todo = await $.ui.mount({ plugin: 'claudio', surface: 'desktop', ...PANE })
-  expect(await todo.find({ type: 'Text', text: 'HPY-7110 summary' })).toBeDefined()
-  expect(stored.get('boardTab')).toBe('todo')
+  expect(await todo.find({ type: 'Text', text: 'ACME-7110 summary' })).toBeDefined()
+  expect(stored.get('workStatusTab')).toBe('todo')
   await todo.press({ key: 'tab-waiting' })
   await todo.unmount()
   const ui2 = await $.ui.mount({ plugin: 'claudio', surface: 'desktop', ...PANE })
 
   // a row opens to its whole message and actions; They replied asks Claude to check Slack
-  expect(await ui2.find({ key: 'replied-nick-1205-1143.md' })).toBeUndefined()
-  await ui2.press({ key: 'toggle-wait-nick-1205-1143.md' })
+  expect(await ui2.find({ key: 'replied-sam-1205-1143.md' })).toBeUndefined()
+  await ui2.press({ key: 'toggle-wait-sam-1205-1143.md' })
   await ui2.unmount()
   const ui3 = await $.ui.mount({ plugin: 'claudio', surface: 'desktop', ...PANE })
-  await ui3.press({ key: 'replied-nick-1205-1143.md' })
-  expect(filled[1]).toBe('/handle-slack Nick Conn: reply to my ask "@Nick can you rotate the backend keys?" https://x.slack.com/archives/C1/p1 (work-status row nick-1205-1143.md)')
-  await ui3.press({ key: 'dismiss-nick-1205-1143.md' })
+  await ui3.press({ key: 'replied-sam-1205-1143.md' })
+  expect(filled[1]).toBe('/handle-slack Sam Lee: reply to my ask "@Sam can you check the deploy?" https://x.slack.com/archives/C1/p1 (work-status row sam-1205-1143.md)')
+  await ui3.press({ key: 'dismiss-sam-1205-1143.md' })
   for (let i = 0; i < 20; i++) await Promise.resolve()
   expect(JSON.parse(files.get('/Users/test/.config/claudio/waiting-on.json') ?? '{}').rows).toEqual([])
   await ui3.unmount()
 })
 
-test('a project with no settings still gets a board, from its git remotes, and offers setup', async ($, on) => {
+test('a project with no settings still gets the pane, from its git remotes, and offers setup', async ($, on) => {
   mock.clock(on, { now: Date.parse('2026-12-05T20:00:00Z') })
   const filled: string[] = []
   const runs: string[][] = []
@@ -319,7 +344,7 @@ test('a project with no settings still gets a board, from its git remotes, and o
   await ui.unmount()
 })
 
-test('a tracker command prints a JSON array of tickets; anything else is an error', async () => {
+test('a tracker command prints a JSON array of tickets; nothing, keyless items or another shape is an error', async () => {
   const rows = parseTrackerList(
     JSON.stringify([
       { key: 'ACME-12', summary: 'Fix the cart', status: 'In Progress', assignee: 'Sam', url: 'https://t.example/ACME-12', updated: '2026-12-05T10:00:00Z', blockedBy: ['ACME-9'] },
@@ -331,7 +356,9 @@ test('a tracker command prints a JSON array of tickets; anything else is an erro
     { key: 'ACME-12', summary: 'Fix the cart', status: 'In Progress', assignee: 'Sam', blockedBy: ['ACME-9'], updated: Date.parse('2026-12-05T10:00:00Z'), url: 'https://t.example/ACME-12' },
     { key: 'ACME-13', summary: 'No assignee', status: 'To Do', assignee: null, blockedBy: [], updated: 5, url: 'https://t.example/ACME-13' },
   ])
-  expect(parseTrackerList('')).toEqual([])
+  expect(() => parseTrackerList('')).toThrow('it printed nothing')
+  expect(() => parseTrackerList('[{"id":"ACME-1"}]')).toThrow('none of its items has a "key"')
+  expect(parseTrackerList('[]')).toEqual([])
   expect(() => parseTrackerList('{"issues":[]}')).toThrow('it printed no JSON array')
 })
 
@@ -340,7 +367,7 @@ test('a project on another tracker reads each list through its command', async (
   const config = { projects: { '/Users/test/client': { tracker: { name: 'Linear', command: '~/.config/claudio/work-status/client.sh' }, githubOwners: ['client-org'] } } }
   const runs: string[][] = []
   on('env.get', ($, e) => ({ value: e.name === 'HOME' ? '/Users/test' : undefined }))
-  on('fs.read', ($, e) => ({ value: e.path.endsWith('/board.json') ? JSON.stringify(config) : '' }))
+  on('fs.read', ($, e) => ({ value: e.path.endsWith('/work-status.json') ? JSON.stringify(config) : '' }))
   on('fs.write', () => ({ value: undefined }))
   on('fs.list', () => ({ value: [] }))
   on('session.cwd', () => ({ value: '/Users/test/client' }))
@@ -372,9 +399,10 @@ test('a project on another tracker reads each list through its command', async (
   // the list's name is the command's last argument
   expect(runs).toContainEqual(['/bin/zsh', '-c', '~/.config/claudio/work-status/client.sh inProgress'])
   expect(runs).toContainEqual(['/bin/zsh', '-c', '~/.config/claudio/work-status/client.sh handedOff'])
-  // settings from before the rename (board.json) still count; one list failing fails the tracker, named, while the rest still draws
+  // one list failing shows its error, named for the tracker, and the other lists still draw
   const ui = await $.ui.mount({ plugin: 'claudio', surface: 'desktop', ...PANE })
   expect(await ui.find({ type: 'Text', text: 'Linear: curl: (22) 401' })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: 'Fix the cart' })).toBeDefined()
   expect(await ui.find({ key: 'setup' })).toBeUndefined()
   await ui.unmount()
 })

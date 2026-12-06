@@ -1,6 +1,6 @@
 ---
 name: review-and-promote
-description: Use when a teammate hands over work for review, like "Jose messaged me, review his work and promote accordingly", or passes a teammate's PR or ticket. Finds what they sent, reviews it (posted on the PR), asks the user what to do (promote as is, fix the suggestions ourselves then promote, ask the teammate to fix them, or run a full review cycle), does it, and drafts the reply to the teammate saying what happened, whether it reached prod and what's next on their to-do. Triggers on "<name> messaged me, review and promote", "review Jose's PR and promote", "/review-and-promote".
+description: Use when a teammate hands over work for review, like "Sam messaged me, review his work and promote accordingly", or passes a teammate's PR or ticket. Finds what they sent, reviews it (posted on the PR), asks the user what to do (promote as is, fix the suggestions ourselves then promote, ask the teammate to fix them, or run a full review cycle), does it, and drafts the reply to the teammate saying what happened, whether it reached prod and what's next on their to-do. Triggers on "<name> messaged me, review and promote", "review Sam's PR and promote", "/review-and-promote".
 ---
 
 # Review and promote a teammate's work
@@ -11,7 +11,7 @@ This is a conductor: `pr-review` reviews, `review-cycle` fixes, `promote-to-prod
 
 ## Arguments
 
-`$ARGUMENTS` is any of: the teammate's name ("Jose"), a Slack link to their message, PR URLs or
+`$ARGUMENTS` is any of: the teammate's name ("Sam"), a Slack link to their message, PR URLs or
 numbers, or a ticket key. Read the repo's `CLAUDE.md` first: base branch, merge method, promotion
 ladder, who the teammate is, and the ticket tracker (Jira through `jira-cli` when it names none).
 
@@ -40,7 +40,7 @@ Say in one line what you're reviewing: the PRs (linked), the ticket, CI state.
 
 ## Step 2: Review it
 
-Run `pr-review <n> --comment -R <owner/repo>` on each PR (add `--lite` for a small diff), so the
+Run `pr-review <PR URL> --comment` on each PR (the URL carries the repo) (add `--lite` for a small diff), so the
 review lands as one comment on the PR. Then check the change against the ticket's acceptance criteria.
 
 ## Step 3: Ask what to do
@@ -53,7 +53,7 @@ it's the teammate's design or a lot of work, and d) when it found several real p
 1. #1084 is clean apart from two nitpicks; CI is green. Do what?
    - a) Promote as is (recommended)
    - b) Fix the suggestions ourselves, then promote
-   - c) Ask Jose to fix them
+   - c) Ask Sam to fix them
    - d) Run a full review cycle, then promote
 ```
 

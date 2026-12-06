@@ -20,7 +20,7 @@ export type BoardSnap = {
   boardUrl: string | null
   // what the Open button calls it: "Jira Web Board", "Linear board"
   boardName: string | null
-  // the project's Slack workspace (part of its host, like "grid-happyring") and the people it always lists
+  // the project's Slack workspace (part of its host, like "acme") and the people it always lists
   slackWorkspace: string | null
   people: string[]
   // false until the folder has an entry in work-status.json; the pane then offers /work-status-setup
@@ -29,12 +29,13 @@ export type BoardSnap = {
   owners: string[]
   at: number
 }
-// Someone the user messaged, for the board's "Handle a message" picker, newest first.
+// Someone the user messaged, for the pane's person pickers, newest first.
 export type RecentPerson = { name: string; at: number; workspace?: string }
 
-// A sent Slack draft still waiting on a reply; /slack-triage drops it once answered.
-// `what` is the message's first line; `text` the whole message (rows from before 5.5 lack it).
-export type WaitingRow = { id: string; who: string; what: string; text?: string; where: string; whereUrl: string; since: number }
+// A sent Slack draft still waiting on a reply; Dismiss, /handle-slack or /slack-triage drops it once
+// answered. `what` is the message's first line, `text` the whole message; `whereUrl` is the thread, or
+// for a DM the person's profile.
+export type WaitingRow = { id: string; who: string; what: string; text: string; where: string; whereUrl: string; since: number }
 
 export type UsageSnap = {
   context: { tokens?: number; window: number; percent?: number }
@@ -44,6 +45,6 @@ export type UsageSnap = {
 
 declare module 'claude-code' {
   interface PluginState {
-    'claudio': { drafts: Draft[]; snap: UsageSnap | null; blocked: string | null; tick: number; tool: string | null; plays: number; skill: string | null; outdated: string | null; command: string | null; flash: Flash | null; compacting: boolean; typing: boolean; endedAt: number; board: BoardSnap | null; waiting: WaitingRow[]; folded: string[]; tab: string; expanded: string[]; people: RecentPerson[] }
+    'claudio': { drafts: Draft[]; snap: UsageSnap | null; blocked: string | null; tick: number; tool: string | null; plays: number; skill: string | null; outdated: string | null; command: string | null; flash: Flash | null; compacting: boolean; typing: boolean; endedAt: number; board: BoardSnap | null; waiting: WaitingRow[]; folded: string[]; tab: string; expanded: string[]; people: RecentPerson[]; picks: number }
   }
 }

@@ -2,7 +2,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, SessionContextUsage, SessionRateLimit } from 'claude-code'
 
 import type { BoardIssue, BoardPr, BoardSnap, Draft, Flash, RecentPerson, UsageSnap, WaitingRow } from '../types'
-import { JIRA_FIELDS, JQL, REASON_LABEL, TRACKER_LISTS, parseTrackerList, ageOf, groupWaiting, mergePeople, ownersFromRemotes, reasonSummary, parseIssues, parsePrs, peopleOf, pickerPeople, projectFor, repliedPrompt, waitingRowFromDraft, workspaceOf } from './board'
+import { JIRA_FIELDS, JQL, STALE_MS, TRACKER_LISTS, parseTrackerList, prLabel, ageOf, groupWaiting, mergePeople, ownersFromRemotes, reasonSummary, parseIssues, parsePrs, peopleOf, pickerPeople, projectFor, repliedPrompt, waitingRowFromDraft, workspaceOf } from './board'
 import type { BoardProject, BoardTracker, WaitingItem } from './board'
 import { MENTION, clipboardScript, labelOf, mentionBlocks, splitDraft } from './slack-html'
 import { captionOf, lookOf, mascotOf, mascotPx, mascotSvg, moodOf, petColor, petFrame, signatureOf } from './pet'
@@ -10,7 +10,7 @@ import type { Mascot } from './pet'
 import { MARKET_URL, isNewer, publishedVersion, updateNote } from './update-check'
 import { BAR_PX, GREEN, ROW_PX, bar, svgBar, timeLeft, tokens, tone } from './usage-bars'
 
-// Two mods in one module: the engine loads one hooks module per plugin, allows
+// Three mods in one module: the engine loads one hooks module per plugin, allows
 // one unmatched session.start hook, and never follows $ across an import, so
 // every hook and every helper that takes $ lives here.
 
@@ -117,14 +117,16 @@ const startSlackDrafts = async ($: EngineInterface, sentDays: number) => {
 const BOARD = 'work-status'
 const board = atom({ plugin: 'claudio', key: 'board' } as const, null)
 const waiting = atom({ plugin: 'claudio', key: 'waiting' } as const, [])
-// The sections folded shut, kept in the store so they stay folded in the next session.
+// The person groups folded shut in Blocked and Handed off, kept in the store for the next session.
 const folded = atom({ plugin: 'claudio', key: 'folded' } as const, [])
-// The board's open tab, kept in the store so the next session opens on it.
+// The open tab, kept in the store so the next session opens on it.
 const tab = atom({ plugin: 'claudio', key: 'tab' } as const, 'progress')
 // The rows opened to their full text and details, for this session.
 const expanded = atom({ plugin: 'claudio', key: 'expanded' } as const, [])
-// People the user messaged lately, from their sent drafts, for the Handle a message picker.
+// People the user messaged lately, from their sent drafts, for the person pickers.
 const people = atom({ plugin: 'claudio', key: 'people' } as const, [])
+// Bumped after a dropdown pick: the redraw puts each dropdown back on its action's name.
+const picks = atom({ plugin: 'claudio', key: 'picks' } as const, 0)
 
 const configDir = async ($: EngineInterface) => `${await home($)}/.config/claudio`
 
@@ -152,51 +154,65 @@ const trackerList = async ($: EngineInterface, tracker: BoardTracker, list: stri
   }
 }
 
-// Per-project settings in ~/.config/claudio/work-status.json (board.json before the rename), picked by the session's folder: which
+// Per-project settings in ~/.config/claudio/work-status.json, picked by the session's folder: which
 // tracker (a jira-curl instance or a tracker command), which GitHub owners' PRs, and the tracker
-// board's link. A folder with no
-// entry still gets a board: PRs from the owners in its git remotes, and the Slack asks.
-const boardProject = async ($: EngineInterface): Promise<{ project: BoardProject; configured: boolean }> => {
+// board's link. A folder with no entry still gets the pane: PRs from the owners in its git remotes,
+// and the Slack asks. A file that doesn't parse is an error to show, not a project to set up.
+const boardProject = async ($: EngineInterface): Promise<{ project: BoardProject; configured: boolean; error: string | null }> => {
   const cwd = await $.session.cwd()
-  const dir = await configDir($)
-  const readOr = (path: string) => $.fs.read(path).catch(() => '')
-  const raw = (await readOr(`${dir}/work-status.json`)) || (await readOr(`${dir}/board.json`)) || null
-  let project: BoardProject | null = null
-  try {
-    project = raw === null ? null : projectFor(JSON.parse(raw) as Parameters<typeof projectFor>[0], cwd)
-  } catch {
-    project = null
+  const raw = await $.fs.read(`${await configDir($)}/work-status.json`).catch(() => '')
+  if (raw.trim() !== '') {
+    let config: Parameters<typeof projectFor>[0]
+    try {
+      config = JSON.parse(raw) as Parameters<typeof projectFor>[0]
+    } catch (e) {
+      return { project: {}, configured: true, error: `work-status.json doesn't parse: ${messageOf(e)}` }
+    }
+    const project = projectFor(config, cwd)
+    if (project !== null) return { project, configured: true, error: null }
   }
-  if (project !== null) return { project, configured: true }
   const remotes = await runCli($, ['git', '-C', cwd, 'remote', '-v']).catch(() => null)
-  return { project: { githubOwners: remotes?.exitCode === 0 ? ownersFromRemotes(remotes.stdout) : [] }, configured: false }
+  return { project: { githubOwners: remotes?.exitCode === 0 ? ownersFromRemotes(remotes.stdout) : [] }, configured: false, error: null }
+}
+
+// Each list on its own: one failing (a status this Jira lacks, a timeout) shows its error while the
+// others still draw.
+const settleLists = async (lists: Promise<BoardIssue[]>[]) => {
+  const done = await Promise.allSettled(lists)
+  const errors = [...new Set(done.flatMap(d => (d.status === 'rejected' ? [messageOf(d.reason)] : [])))]
+  return { lists: done.map(d => (d.status === 'fulfilled' ? d.value : [])), error: errors.length > 0 ? errors.join('; ') : null }
 }
 
 const refreshBoard = async ($: EngineInterface) => {
-  const { project, configured } = await boardProject($)
+  const { project, configured, error } = await boardProject($)
   const { jiraInstance, tracker, githubOwners = [], boardUrl, boardName, slackWorkspace, people: listed = [] } = project
   const trackerName = jiraInstance !== undefined ? 'Jira' : (tracker?.name ?? null)
   const tickets =
-    jiraInstance !== undefined
-      ? Promise.all([JQL.inProgress, JQL.toDo, JQL.blocked, JQL.handedOff].map(q => jiraSearch($, jiraInstance, q)))
-      : tracker !== undefined
-        ? Promise.all(TRACKER_LISTS.map(list => trackerList($, tracker, list)))
-        : Promise.reject(new Error(configured ? 'No tracker set for this project: run /work-status-setup to add one.' : 'No tracker yet: set this project up to see its tickets.'))
+    error !== null
+      ? Promise.resolve({ lists: [], error })
+      : jiraInstance !== undefined
+        ? settleLists(TRACKER_LISTS.map(list => jiraSearch($, jiraInstance, JQL[list])))
+        : tracker !== undefined
+          ? settleLists(TRACKER_LISTS.map(list => trackerList($, tracker, list)))
+          : Promise.resolve({
+              lists: [],
+              error: configured ? 'No tracker set for this project: run /work-status-setup to add one.' : 'No tracker yet: set this project up to see its tickets.',
+            })
   const owners = githubOwners.flatMap(o => ['--owner', o])
   const github = runCli($, ['gh', 'search', 'prs', '--author=@me', '--state=open', ...owners, '--limit', '50', '--json', 'number,title,url,isDraft,updatedAt,repository']).then(r =>
     parsePrs(output(r, 'gh')),
   )
-  const [j, g] = await Promise.allSettled([tickets, github])
-  const [inProgress = [], toDo = [], blocked = [], handedOff = []] = j.status === 'fulfilled' ? j.value : []
+  const [t, g] = await Promise.all([tickets, github.then(prs => ({ prs, error: null }), (e: unknown) => ({ prs: [], error: messageOf(e) }))])
+  const [inProgress = [], toDo = [], blocked = [], handedOff = []] = t.lists
   const snap: BoardSnap = {
     inProgress,
     toDo,
     blocked,
     handedOff,
-    prs: g.status === 'fulfilled' ? g.value : [],
+    prs: g.prs,
     trackerName,
-    trackerError: j.status === 'rejected' ? messageOf(j.reason) : null,
-    githubError: g.status === 'rejected' ? messageOf(g.reason) : null,
+    trackerError: t.error,
+    githubError: g.error,
     boardUrl: boardUrl ?? null,
     boardName: boardName ?? null,
     slackWorkspace: slackWorkspace ?? null,
@@ -208,42 +224,49 @@ const refreshBoard = async ($: EngineInterface) => {
   await update($, board, () => snap)
 }
 
-// Slack asks still waiting on a reply, in a file /slack-triage can edit too. `seen` holds the sent
-// drafts already read, since sent drafts move to the Trash after a day.
-type WaitingFile = { rows: WaitingRow[]; seen: string[]; people?: RecentPerson[] }
+// Slack asks still waiting on a reply, in a file /slack-triage and /handle-slack edit too. `seen`
+// holds the sent drafts already read, since sent drafts move to the Trash after a day.
+type WaitingFile = { rows: WaitingRow[]; seen: string[]; people: RecentPerson[] }
 const waitingPath = async ($: EngineInterface) => `${await configDir($)}/waiting-on.json`
+// No file yet is an empty one; a file that doesn't parse throws, so nothing overwrites what's in it.
 const readWaiting = async ($: EngineInterface): Promise<WaitingFile> => {
-  const raw = await $.fs.read(await waitingPath($)).catch(() => null)
-  try {
-    const f = raw === null ? null : (JSON.parse(raw) as Partial<WaitingFile>)
-    return { rows: f?.rows ?? [], seen: f?.seen ?? [], people: f?.people ?? [] }
-  } catch {
-    return { rows: [], seen: [], people: [] }
-  }
+  const raw = await $.fs.read(await waitingPath($)).catch(() => '')
+  if (raw.trim() === '') return { rows: [], seen: [], people: [] }
+  const f = JSON.parse(raw) as Partial<WaitingFile>
+  if (!Array.isArray(f.rows) || !Array.isArray(f.seen)) throw new Error('waiting-on.json has no rows or seen list')
+  return { rows: f.rows, seen: f.seen, people: Array.isArray(f.people) ? f.people : [] }
 }
 const writeWaiting = async ($: EngineInterface, f: WaitingFile) => {
-  await $.process.run(['mkdir', '-p', await configDir($)])
   await $.fs.write(await waitingPath($), `${JSON.stringify(f, null, 2)}\n`)
   await update($, waiting, () => f.rows)
-  await update($, people, () => f.people ?? [])
+  await update($, people, () => f.people)
 }
 
-// New sent drafts become rows; a file /slack-triage changed shows on the next pass.
+// New sent drafts become rows, and asks older than 30 days leave the file; a change another skill
+// made shows on the next pass. A draft that can't be read yet is tried again next time.
 const scanSent = async ($: EngineInterface) => {
   const f = await readWaiting($)
   const dir = await sentDirOf($)
-  const fresh = (await $.fs.list(dir).catch(() => [])).filter(x => x.kind === 'file' && x.name.endsWith('.md') && !f.seen.includes(x.name))
-  if (fresh.length === 0) {
+  const listed = await $.fs.list(dir).catch(() => null)
+  const drafts = (listed ?? []).filter(x => x.kind === 'file' && x.name.endsWith('.md'))
+  const fresh = drafts.filter(x => !f.seen.includes(x.name))
+  const now = await $.clock.now()
+  const current = f.rows.filter(r => r.since <= 0 || now - r.since <= STALE_MS)
+  const sent = (await Promise.all(fresh.map(async x => ({ x, md: await $.fs.read(`${dir}/${x.name}`).catch(() => null) })))).flatMap(s =>
+    s.md === null ? [] : [{ x: s.x, md: s.md }],
+  )
+  if (sent.length === 0 && current.length === f.rows.length) {
     if (JSON.stringify(await read($, waiting)) !== JSON.stringify(f.rows)) await update($, waiting, () => f.rows)
-    if (JSON.stringify(await read($, people)) !== JSON.stringify(f.people ?? [])) await update($, people, () => f.people ?? [])
+    if (JSON.stringify(await read($, people)) !== JSON.stringify(f.people)) await update($, people, () => f.people)
     return
   }
-  const sent = await Promise.all(fresh.map(async x => ({ x, md: await $.fs.read(`${dir}/${x.name}`).catch(() => '') })))
-  const rows = sent.map(({ x, md }) => waitingRowFromDraft(x.name, md, x.mtimeMs))
+  // seen keeps the drafts still in the folder, so it never forgets one that's there
+  const names = new Set(drafts.map(x => x.name))
+  const seen = [...f.seen, ...sent.map(s => s.x.name)]
   await writeWaiting($, {
-    rows: [...f.rows, ...rows.filter((r): r is WaitingRow => r !== null)],
-    seen: [...f.seen, ...fresh.map(x => x.name)].slice(-500),
-    people: mergePeople(f.people ?? [], sent.flatMap(({ x, md }) => peopleOf(x.name, md).map(name => ({ name, at: x.mtimeMs, workspace: workspaceOf(md) })))),
+    rows: [...current, ...sent.flatMap(({ x, md }) => waitingRowFromDraft(x.name, md, x.mtimeMs) ?? [])],
+    seen: listed === null ? seen : seen.filter(n => names.has(n)),
+    people: mergePeople(f.people, sent.flatMap(({ x, md }) => peopleOf(x.name, md).map(name => ({ name, at: x.mtimeMs, workspace: workspaceOf(md) })))),
   })
 }
 
@@ -252,16 +275,16 @@ const markAnswered = async ($: EngineInterface, id: string) => {
   await writeWaiting($, { ...f, rows: f.rows.filter(r => r.id !== id) })
 }
 
-const toggleFold = async ($: EngineInterface, section: string) => {
+const toggleFold = async ($: EngineInterface, id: string) => {
   const now = await read($, folded)
-  const next = now.includes(section) ? now.filter(s => s !== section) : [...now, section]
+  const next = now.includes(id) ? now.filter(s => s !== id) : [...now, id]
   await update($, folded, () => next)
-  await $.store.set('boardFolded', next)
+  await $.store.set('workStatusFolded', next)
 }
 
 const pickTab = async ($: EngineInterface, id: string) => {
   await update($, tab, () => id)
-  await $.store.set('boardTab', id)
+  await $.store.set('workStatusTab', id)
 }
 
 const toggleOpen = async ($: EngineInterface, row: string) => {
@@ -269,23 +292,27 @@ const toggleOpen = async ($: EngineInterface, row: string) => {
   await update($, expanded, () => (now.includes(row) ? now.filter(r => r !== row) : [...now, row]))
 }
 
-const startBoard = async ($: EngineInterface) => {
+const startBoard = async ($: EngineInterface, interactive: boolean) => {
   await $.command.register({ name: 'work-status', description: "Show your work's status: what's in progress, blocked, handed off and next" })
-  const saved = await $.store.get('boardFolded').catch(() => undefined)
+  const saved = await $.store.get('workStatusFolded').catch(() => undefined)
   if (Array.isArray(saved)) await update($, folded, () => saved.filter((s): s is string => typeof s === 'string'))
-  const savedTab = await $.store.get('boardTab').catch(() => undefined)
+  const savedTab = await $.store.get('workStatusTab').catch(() => undefined)
   if (typeof savedTab === 'string') await update($, tab, () => savedTab)
-  await scanSent($)
-  void refreshBoard($).catch(() => undefined)
+  // the scan records sent drafts before they go to the Trash, so it runs pane or no pane
   $.clock.every(60_000, () => void scanSent($).catch(() => undefined))
-  // ponytail: five Jira and GitHub calls every five minutes; a webhook if the engine ever takes one
-  $.clock.every(300_000, () => void refreshBoard($).catch(() => undefined))
+  // ponytail: the tracker and GitHub calls run only while the pane is up; a webhook if the engine ever takes one
+  $.clock.every(300_000, async () => {
+    if ((await $.ui.panes()).some(p => p.id === BOARD && p.isPlaced)) await refreshBoard($).catch(() => undefined)
+  })
+  if (interactive) void refreshBoard($).catch(() => undefined)
+  await scanSent($).catch(e => void $.ui.toast(`Work status can't read its Slack asks: ${messageOf(e)}`))
 }
 
 // The buttons put a command in the prompt box; the engine has no call that submits one, so Enter runs it.
-// Each row of buttons is a group: the work in front of you, the session, then triage.
+// Two rows: Ship it and the session commands, then the person pickers and Triage.
 const SOMEONE_ELSE = '__someone_else__'
 const SESSION_COMMANDS = [
+  ['🚀 Ship it', '/shipit'],
   ['🎁 Wrap session', '/wrap-session'],
   ['🤝 Handoff', '/handoff'],
   ['📝 Standup', '/standup'],
@@ -474,7 +501,7 @@ export const register: Register = (on, options) => {
     const failed = (
       await Promise.allSettled([
         startSlackDrafts($, sentDays),
-        showBoard && startBoard($),
+        showBoard && startBoard($, e.isInteractive),
         (showUsage || showPet) && startUsageBars($),
         showPet && startPet($),
         nudgeVault($),
@@ -621,28 +648,40 @@ export const register: Register = (on, options) => {
     on('command.run', { command: 'work-status' }, async $ => {
       const placed = await $.ui.open({ id: BOARD, title: 'Work status', closeOnEscape: true, focus: true })
       void refreshBoard($).catch(() => undefined)
-      return { text: placed.isPlaced ? 'The board is open' : `The board isn't shown here: ${placed.reason}` }
-    }).catch(() => ({ text: 'The board could not be opened from this session.' }))
+      return { text: placed.isPlaced ? 'Work status is open' : `Work status isn't shown here: ${placed.reason}` }
+    }).catch(() => ({ text: 'Work status could not be opened from this session.' }))
 
     on('ui.render', { component: 'Pane', requestId: BOARD }, async ($, e) => {
       const { Box, Text, Button, Link, Select } = $.ui.resolve(e)
-      // a board saved by an older version of the mod (before a reload) lacks the newer fields
-      const saved = await read($, board)
-      const snap =
-        saved === null
-          ? null
-          : { ...saved, owners: saved.owners ?? [], configured: saved.configured ?? true, boardUrl: saved.boardUrl ?? null, boardName: saved.boardName ?? null, slackWorkspace: saved.slackWorkspace ?? null, people: saved.people ?? [], trackerName: saved.trackerName ?? null, trackerError: saved.trackerError ?? null }
+      const snap = await read($, board)
       const rows = await read($, waiting)
       const shut = await read($, folded)
       const openTab = await read($, tab)
       const open = await read($, expanded)
       const recent = await read($, people)
       const unsent = await read($, drafts)
+      await read($, picks)
       const now = await $.clock.now()
-      if (snap === null) return <Text color="text-muted">Reading Jira and GitHub…</Text>
+      if (snap === null) return <Text color="text-muted">Reading your tickets and PRs…</Text>
 
       const age = (since: number) => ageOf(since, now)
+      // "updated 2h ago"; ageOf says '' for an unknown time and '0m' under a minute
+      const updated = (since: number) => {
+        const a = age(since)
+        return a === '' ? '' : a === '0m' ? 'updated just now' : `updated ${a} ago`
+      }
+      const facts = (...parts: string[]) => parts.filter(Boolean).join(', ')
       const note = (text: string) => <Text color="text-muted">{text}</Text>
+      const failed = (...errors: (string | null)[]) =>
+        errors.flatMap(error =>
+          error === null
+            ? []
+            : [
+                <Text key={`error-${error}`} color="text-danger" wrap="wrap">
+                  {error}
+                </Text>,
+              ],
+        )
       // @names in purple, as the Slack drafts pane shows them
       const mentioned = (text: string) =>
         text.split(MENTION).map((t, k) =>
@@ -654,38 +693,28 @@ export const register: Register = (on, options) => {
             t
           ),
         )
-      // a status in its color: blocked red, review purple, QA pink, in progress blue, the rest muted
+      // a status in its color: blocked red, review purple, QA pink, in progress blue, done green, the rest muted
       const statusColor = (status: string) =>
         /blocked/i.test(status) ? 'text-danger' : /qa/i.test(status) ? 'text-pro' : /review/i.test(status) ? 'merged' : /done/i.test(status) ? 'text-success' : /progress/i.test(status) ? 'text-accent' : 'text-muted'
       // Each row is one line: a caret, the key (a link to the ticket, PR or thread), the title, then its
-      // status and age. Closed it's truncated (the key never wraps); the caret or the title opens it to
-      // the whole text and its buttons.
-      const row = (r: { id: string; label: string; href?: string; tag?: string; title: string; status?: string; right: string; details: JSX.Element[] }) => {
+      // status and age. Closed it's truncated (the key never wraps); the title opens it to the whole
+      // text and its buttons.
+      const row = (r: { id: string; label: string; href: string; title: string; status?: string; right: string; details: JSX.Element[] }) => {
         const isOpen = open.includes(r.id)
-        const toggle = () => void toggleOpen($, r.id)
         return (
           <Box key={`row-${r.id}`} flexDirection="column">
             <Box gap={1} alignItems="flex-start">
               <Box flexGrow={1} flexShrink={1} minWidth={0} alignItems="flex-start">
-                <Button key={`caret-${r.id}`} label={isOpen ? '▾' : '▸'} plain dimColor onPress={toggle} />
                 <Box flexShrink={0}>
-                  {r.href !== undefined && r.href !== '' ? <Link href={r.href} label={r.label} /> : <Text color="text-accent">{r.label}</Text>}
+                  <Text color="text-muted">{isOpen ? '▾ ' : '▸ '}</Text>
+                  {r.href !== '' ? <Link href={r.href} label={r.label} /> : <Text color="text-accent">{r.label}</Text>}
                 </Box>
                 <Box flexGrow={1} flexShrink={1} minWidth={0}>
-                <Button key={`toggle-${r.id}`} plain onPress={toggle}>
-                  {[
-                    ...(r.tag === undefined
-                      ? []
-                      : [
-                          <Text key="tag" size="caption" color="text-muted">
-                            {`${r.tag} `}
-                          </Text>,
-                        ]),
-                    <Text key="title" wrap={isOpen ? 'wrap' : 'truncate-end'} weight={isOpen ? 'medium' : 'regular'}>
+                  <Button key={`toggle-${r.id}`} plain onPress={() => toggleOpen($, r.id)}>
+                    <Text wrap={isOpen ? 'wrap' : 'truncate-end'} weight={isOpen ? 'medium' : 'regular'}>
                       {mentioned(r.title)}
-                    </Text>,
-                  ]}
-                </Button>
+                    </Text>
+                  </Button>
                 </Box>
               </Box>
               <Box flexShrink={0} gap={1}>
@@ -713,7 +742,7 @@ export const register: Register = (on, options) => {
       const fill = (text: string) => void $.prompt.fill({ text, mode: 'replace' })
       // an open row's one line: its facts and its own skill buttons (which carry the row's ticket or
       // PR into the command)
-      const bar = (id: string, b: { meta?: string; commands?: [string, string][]; extra?: JSX.Element[] }) => (
+      const rowBar = (id: string, b: { meta?: string; commands?: [string, string][]; extra?: JSX.Element[] }) => (
         <Box key="bar" gap={1} flexWrap="wrap" alignItems="center">
           {b.meta !== undefined && b.meta !== '' && <Text color="text-muted">{b.meta}</Text>}
           {(b.commands ?? []).map(([label, command]) => (
@@ -725,17 +754,12 @@ export const register: Register = (on, options) => {
       const prRow = (p: BoardPr) =>
         row({
           id: `pr-${p.url}`,
-          label: `${p.repo.split('/').pop()}#${p.number}`,
+          label: prLabel(p),
           href: p.url,
           title: p.title,
           status: p.isDraft ? 'Draft' : 'Ready for review',
           right: age(p.updated),
-          details: [
-            bar(`pr-${p.url}`, {
-              meta: `${p.repo}, updated ${age(p.updated) || 'just now'} ago`,
-              commands: [['🔁 Review cycle', `/review-cycle ${p.url}`]],
-            }),
-          ],
+          details: [rowBar(`pr-${p.url}`, { meta: facts(p.repo, updated(p.updated)), commands: [['🔁 Review cycle', `/review-cycle ${p.url}`]] })],
         })
       const issueRow = (i: BoardIssue, prs: BoardPr[] = []) =>
         row({
@@ -746,13 +770,13 @@ export const register: Register = (on, options) => {
           status: i.status,
           right: age(i.updated),
           details: [
-            bar(`issue-${i.key}`, {
-              meta: `${i.assignee ?? 'Unassigned'}, updated ${age(i.updated) || 'just now'} ago`,
+            rowBar(`issue-${i.key}`, {
+              meta: facts(i.assignee ?? 'Unassigned', updated(i.updated)),
               commands: [['🚀 Ship it', `/shipit ${i.key}`], ...(/ready for qa/i.test(i.status) ? [['🧪 QA', `/qa ${i.key}`] as [string, string]] : [])],
             }),
             ...prs.map(p => (
               <Box key={`pr-${p.url}`} gap={1}>
-                <Link href={p.url} label={`${p.repo.split('/').pop()}#${p.number}`} />
+                <Link href={p.url} label={prLabel(p)} />
                 <Text wrap="wrap">{p.title}</Text>
               </Box>
             )),
@@ -765,23 +789,27 @@ export const register: Register = (on, options) => {
               <Text key="whole" wrap="wrap">
                 {mentioned(item.full)}
               </Text>,
-              bar(`wait-${item.rowId}`, {
+              rowBar(`wait-${item.rowId}`, {
                 extra: [
                   <Button key={`replied-${item.rowId}`} label="💬 They replied" onPress={() => fill(repliedPrompt(person, item))} />,
-                  <Button key={`dismiss-${item.rowId}`} label="✕ Dismiss" plain dimColor onPress={() => void markAnswered($, item.rowId ?? '')} />,
+                  <Button
+                    key={`dismiss-${item.rowId}`}
+                    label="✕ Dismiss"
+                    plain
+                    dimColor
+                    onPress={() => markAnswered($, item.rowId ?? '').catch(err => void $.ui.toast(`Could not dismiss it: ${messageOf(err)}`))}
+                  />,
                 ],
               }),
             ]
-          : [
-              bar(`wait-${item.url}`, {
-                meta: more(item.full).join(', '),
-                commands:
-                  item.reason === 'review'
-                    ? [['🔁 Review cycle', `/review-cycle ${item.url}`]]
-                    : [],
-              }),
-            ]
+          : [rowBar(`wait-${item.url}`, { meta: more(item.full).join(', '), commands: item.reason === 'review' ? [['🔁 Review cycle', `/review-cycle ${item.url}`]] : [] })]
 
+      // A dropdown is an action menu: its unpicked option names the action, and a pick fills the
+      // prompt, then redraws so the dropdown names its action again.
+      const picked = (text: string) => {
+        fill(text)
+        void update($, picks, n => n + 1)
+      }
       // a picker of the people you work with lately; a pick puts "<command> <name>" in the prompt,
       // Someone else… leaves the name to type
       const pickable = pickerPeople(
@@ -794,7 +822,7 @@ export const register: Register = (on, options) => {
           key={key}
           value=""
           options={[{ value: '', label }, ...pickable.map(name => ({ value: name, label: name })), { value: SOMEONE_ELSE, label: 'Someone else…' }]}
-          onSelect={value => value !== '' && fill(value === SOMEONE_ELSE ? `${command} ` : `${command} ${value}`)}
+          onSelect={value => value !== '' && picked(value === SOMEONE_ELSE ? `${command} ` : `${command} ${value}`)}
         />
       )
 
@@ -813,7 +841,7 @@ export const register: Register = (on, options) => {
       // a heading folds what's under it; its caret sits where a row's does, so the levels line up
       const heading = (id: string, parts: JSX.Element[]) => (
         <Box>
-          <Button key={`fold-${id}`} plain onPress={() => void toggleFold($, id)}>
+          <Button key={`fold-${id}`} plain onPress={() => toggleFold($, id)}>
             {[
               <Text key="caret" color="text-muted">
                 {shut.includes(id) ? '▸ ' : '▾ '}
@@ -828,18 +856,21 @@ export const register: Register = (on, options) => {
         ['progress', '🔨 In progress', inProgressCount, 'Your tickets in progress, with their PRs.'],
         ['waiting', '🚧 Blocked', waitingCount, 'Slack asks waiting on a reply, PRs waiting on a review, and tickets another ticket blocks.'],
         ['handed', '🤝 Handed off', total(handedGroups), 'Tickets you reported that someone else is working on.'],
-        ['todo', '📋 To do', snap.toDo.length, "Your next tickets, in Jira's order."],
+        ['todo', '📋 To do', snap.toDo.length, `Your next tickets, in ${snap.trackerName ?? 'the tracker'}'s order.`],
       ] as const
       const current = tabs.find(([id]) => id === openTab) ?? tabs[0]
-      const section = (id: string, body: () => JSX.Element) => (id === current[0] ? <Box key={`section-${id}`} flexDirection="column">{body()}</Box> : null)
-      const ago = age(snap.at)
+      const section = (id: (typeof tabs)[number][0], body: () => JSX.Element) =>
+        id === current[0] ? (
+          <Box key={`section-${id}`} flexDirection="column">
+            {body()}
+          </Box>
+        ) : null
       // people, each with one line saying what they hold, folding to their rows (five, then Show all)
-      const peopleList = (prefix: string, gs: typeof groups, empty: string, error: string | null) => (
+      const peopleList = (prefix: string, gs: typeof groups, empty: string, errors: (string | null)[]) => (
         <Box flexDirection="column" gap={0}>
-          {error !== null && note(error)}
+          {failed(...errors)}
           {gs.map(g => {
             const id = `${prefix}:${g.person}`
-            const mixed = new Set(g.items.map(i => i.reason)).size > 1
             const all = open.includes(`more:${id}`)
             const shown = all ? g.items : g.items.slice(0, 5)
             return (
@@ -856,8 +887,7 @@ export const register: Register = (on, options) => {
                   <Box flexDirection="column" paddingLeft={1} paddingBottom={1}>
                     {shown.map(item =>
                       row({
-                        id: `wait-${item.rowId ?? item.url ?? item.label}`,
-                        ...(mixed ? { tag: REASON_LABEL[item.reason] } : {}),
+                        id: `wait-${item.rowId ?? (item.url || item.label)}`,
                         label: item.label,
                         href: item.url,
                         title: item.detail,
@@ -867,47 +897,48 @@ export const register: Register = (on, options) => {
                       }),
                     )}
                     {g.items.length > shown.length && (
-                      <Button key={`more-${id}`} label={`Show all ${g.items.length}`} plain dimColor onPress={() => void toggleOpen($, `more:${id}`)} />
+                      <Button key={`more-${id}`} label={`Show all ${g.items.length}`} plain dimColor onPress={() => toggleOpen($, `more:${id}`)} />
                     )}
                   </Box>
                 )}
               </Box>
             )
           })}
-          {gs.length === 0 && error === null && note(empty)}
+          {gs.length === 0 && errors.every(error => error === null) && note(empty)}
         </Box>
       )
+      // only a web address opens; a path or a flag in the settings would hand `open` something else
+      const boardUrl = snap.boardUrl !== null && /^https?:\/\//.test(snap.boardUrl) ? snap.boardUrl : null
 
       return (
         <Box flexDirection="column" gap={2}>
           <Box flexDirection="column" gap={1}>
-            <Box justifyContent="space-between" alignItems="center">
+            <Box justifyContent="space-between" alignItems="center" flexWrap="wrap" gap={1}>
               <Text size="title" weight="semibold">
                 🗂️ Work status
               </Text>
-              <Box gap={1} alignItems="center">
+              <Box gap={1} alignItems="center" flexWrap="wrap">
                 <Text size="caption" color="text-muted">
-                  {ago === '' ? 'Refreshed just now' : `Refreshed ${ago} ago`}
+                  {`Refreshed ${new Date(snap.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`}
                 </Text>
-                {snap.boardUrl !== null && (
-                  <Button key="open-board" label={`↗ Open ${snap.boardName ?? 'board'}`} onPress={() => void $.process.run(['open', snap.boardUrl ?? ''])} />
+                {boardUrl !== null && (
+                  <Button key="open-board" label={`↗ Open ${snap.boardName ?? 'board'}`} onPress={() => $.process.run(['open', boardUrl])} />
                 )}
-                <Button key="refresh" label="↻ Refresh" plain dimColor onPress={() => void Promise.all([refreshBoard($), scanSent($)]).catch(() => undefined)} />
+                <Button key="refresh" label="↻ Refresh" plain dimColor onPress={() => Promise.all([refreshBoard($), scanSent($)]).catch(() => undefined)} />
               </Box>
             </Box>
             {!snap.configured && (
               <Box flexDirection="column" gap={1} borderStyle="round" borderColor="border-accent" paddingX={1}>
                 <Text>
-                  This project isn't set up yet. For now the board shows your PRs
+                  This project isn't set up yet. For now this shows your PRs
                   {snap.owners.length > 0 ? ` from ${snap.owners.join(', ')}` : ' from every repo'} and your Slack asks.
                 </Text>
                 <Box>
-                  <Button key="setup" label="⚙️ Set up this project" variant="primary" onPress={() => void $.prompt.fill({ text: '/work-status-setup', mode: 'replace' })} />
+                  <Button key="setup" label="⚙️ Set up this project" variant="primary" onPress={() => fill('/work-status-setup')} />
                 </Box>
               </Box>
             )}
             <Box gap={1} flexWrap="wrap" alignItems="center">
-              <Button key="cmd-/shipit" label="🚀 Ship it" onPress={() => fill('/shipit')} />
               {SESSION_COMMANDS.map(([label, command]) => (
                 <Button key={`cmd-${command}`} label={label} onPress={() => fill(command)} />
               ))}
@@ -919,57 +950,55 @@ export const register: Register = (on, options) => {
                 key="triage"
                 value=""
                 options={[{ value: '', label: '🧭 Triage' }, ...TRIAGE_COMMANDS.map(([label, command]) => ({ value: command, label }))]}
-                onSelect={value => value !== '' && fill(value)}
+                onSelect={value => value !== '' && picked(value)}
               />
             </Box>
           </Box>
 
           <Box flexDirection="column" gap={1}>
-          <Text size="heading" weight="semibold">
-            Current work
-          </Text>
-          <Box gap={1} flexWrap="wrap" alignItems="center">
-            {tabs.map(([id, title, count]) => (
-              <Button key={`tab-${id}`} {...(id === current[0] ? {} : { plain: true as const })} onPress={() => void pickTab($, id)}>
-                {[
-                  <Text key="title" weight={id === current[0] ? 'semibold' : 'regular'}>
-                    {`${title} `}
-                  </Text>,
-                  <Text key="count" tabular color="text-muted">
-                    {String(count)}
-                  </Text>,
-                ]}
-              </Button>
+            <Text size="heading" weight="semibold">
+              Current work
+            </Text>
+            <Box gap={1} flexWrap="wrap" alignItems="center">
+              {tabs.map(([id, title, count]) => (
+                <Button key={`tab-${id}`} {...(id === current[0] ? {} : { plain: true as const })} onPress={() => pickTab($, id)}>
+                  {[
+                    <Text key="title" weight={id === current[0] ? 'semibold' : 'regular'}>
+                      {`${title} `}
+                    </Text>,
+                    <Text key="count" tabular color="text-muted">
+                      {String(count)}
+                    </Text>,
+                  ]}
+                </Button>
+              ))}
+            </Box>
+            <Text size="caption" color="text-muted">
+              {current[3]}
+            </Text>
+            {section('progress', () => (
+              <Box flexDirection="column" gap={0}>
+                {failed(snap.trackerError, snap.githubError)}
+                {snap.inProgress.map(i =>
+                  issueRow(
+                    i,
+                    snap.prs.filter(p => p.ticket === i.key),
+                  ),
+                )}
+                {loosePrs.map(prRow)}
+                {inProgressCount === 0 && snap.trackerError === null && snap.githubError === null && note('Nothing in progress. Pick something from To do.')}
+              </Box>
             ))}
-          </Box>
-          <Text size="caption" color="text-muted">
-            {current[3]}
-          </Text>
-          {section('progress', () => (
-            <Box flexDirection="column" gap={0}>
-              {snap.trackerError !== null && note(snap.trackerError)}
-              {snap.inProgress.map(i =>
-                issueRow(
-                  i,
-                  snap.prs.filter(p => p.ticket === i.key),
-                ),
-              )}
-              {loosePrs.map(prRow)}
-              {inProgressCount === 0 && snap.trackerError === null && note('Nothing in progress. Pick something from To do.')}
-            </Box>
-          ))}
-
-          {section('waiting', () => peopleList('who', blockedGroups, 'Nothing blocked on anyone.', snap.githubError))}
-          {section('handed', () => peopleList('handed', handedGroups, 'Nothing handed off.', snap.trackerError))}
-
-          {section('todo', () => (
-            <Box flexDirection="column" gap={0}>
-              {snap.trackerError !== null && note(snap.trackerError)}
-              {toDo.map(i => issueRow(i))}
-              {snap.toDo.length > toDo.length && note(`${snap.toDo.length - toDo.length} more in ${snap.trackerName ?? 'the tracker'}`)}
-              {snap.toDo.length === 0 && snap.trackerError === null && note('Nothing to do. Ask for the next ticket.')}
-            </Box>
-          ))}
+            {section('waiting', () => peopleList('who', blockedGroups, 'Nothing blocked on anyone.', [snap.trackerError, snap.githubError]))}
+            {section('handed', () => peopleList('handed', handedGroups, 'Nothing handed off.', [snap.trackerError]))}
+            {section('todo', () => (
+              <Box flexDirection="column" gap={0}>
+                {failed(snap.trackerError)}
+                {toDo.map(i => issueRow(i))}
+                {snap.toDo.length > toDo.length && note(`${snap.toDo.length - toDo.length} more in ${snap.trackerName ?? 'the tracker'}`)}
+                {snap.toDo.length === 0 && snap.trackerError === null && note('Nothing to do. Ask for the next ticket.')}
+              </Box>
+            ))}
           </Box>
         </Box>
       )

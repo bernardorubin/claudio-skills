@@ -160,15 +160,6 @@ export const toPlain = (md: string) => {
 // `attachments` are the files to attach in Slack (comma-separated, or one attach line
 // each); `body` is the message alone, the only part a copy takes.
 const HEADER = /^---\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/
-// The header's `key: value` lines, raw, for readers that want one field (the board reads post_in and tag).
-export const draftHeader = (md: string): Record<string, string> =>
-  Object.fromEntries(
-    (HEADER.exec(md)?.[1] ?? '').split(/\r?\n/).flatMap(line => {
-      const kv = /^\s*([a-z_]+):\s*(.+?)\s*$/.exec(line)
-      return kv ? [[kv[1] ?? '', kv[2] ?? '']] : []
-    }),
-  )
-
 export const splitDraft = (md: string) => {
   const m = HEADER.exec(md)
   if (!m) return { body: md, where: '', attachments: [] as string[] }
