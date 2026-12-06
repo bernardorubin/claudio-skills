@@ -42,6 +42,6 @@ export type UsageSnap = {
 
 declare module 'claude-code' {
   interface PluginState {
-    'claudio': { drafts: Draft[]; snap: UsageSnap | null; blocked: string | null; tick: number; tool: string | null; plays: number; skill: string | null; outdated: string | null; command: string | null; flash: Flash | null; compacting: boolean; typing: boolean; endedAt: number; board: BoardSnap | null; waiting: WaitingRow[]; folded: string[]; expanded: string[]; people: RecentPerson[] }
+    'claudio': { drafts: Draft[]; snap: UsageSnap | null; blocked: string | null; tick: number; tool: string | null; plays: number; skill: string | null; outdated: string | null; command: string | null; flash: Flash | null; compacting: boolean; typing: boolean; endedAt: number; board: BoardSnap | null; waiting: WaitingRow[]; folded: string[]; tab: string; expanded: string[]; people: RecentPerson[] }
   }
 }

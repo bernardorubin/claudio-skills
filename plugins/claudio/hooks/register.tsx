@@ -119,6 +119,8 @@ const board = atom({ plugin: 'claudio', key: 'board' } as const, null)
 const waiting = atom({ plugin: 'claudio', key: 'waiting' } as const, [])
 // The sections folded shut, kept in the store so they stay folded in the next session.
 const folded = atom({ plugin: 'claudio', key: 'folded' } as const, [])
+// The board's open tab, kept in the store so the next session opens on it.
+const tab = atom({ plugin: 'claudio', key: 'tab' } as const, 'progress')
 // The rows opened to their full text and details, for this session.
 const expanded = atom({ plugin: 'claudio', key: 'expanded' } as const, [])
 // People the user messaged lately, from their sent drafts, for the Handle a message picker.
@@ -240,6 +242,11 @@ const toggleFold = async ($: EngineInterface, section: string) => {
   await $.store.set('boardFolded', next)
 }
 
+const pickTab = async ($: EngineInterface, id: string) => {
+  await update($, tab, () => id)
+  await $.store.set('boardTab', id)
+}
+
 const toggleOpen = async ($: EngineInterface, row: string) => {
   const now = await read($, expanded)
   await update($, expanded, () => (now.includes(row) ? now.filter(r => r !== row) : [...now, row]))
@@ -249,6 +256,8 @@ const startBoard = async ($: EngineInterface) => {
   await $.command.register({ name: 'board', description: "Show what's in progress, what waits on whom, and what's next" })
   const saved = await $.store.get('boardFolded').catch(() => undefined)
   if (Array.isArray(saved)) await update($, folded, () => saved.filter((s): s is string => typeof s === 'string'))
+  const savedTab = await $.store.get('boardTab').catch(() => undefined)
+  if (typeof savedTab === 'string') await update($, tab, () => savedTab)
   await scanSent($)
   void refreshBoard($).catch(() => undefined)
   $.clock.every(60_000, () => void scanSent($).catch(() => undefined))
@@ -608,6 +617,7 @@ export const register: Register = (on, options) => {
           : { ...saved, owners: saved.owners ?? [], configured: saved.configured ?? true, boardUrl: saved.boardUrl ?? null, boardName: saved.boardName ?? null, slackWorkspace: saved.slackWorkspace ?? null, people: saved.people ?? [] }
       const rows = await read($, waiting)
       const shut = await read($, folded)
+      const openTab = await read($, tab)
       const open = await read($, expanded)
       const recent = await read($, people)
       const unsent = await read($, drafts)
@@ -784,24 +794,15 @@ export const register: Register = (on, options) => {
           </Button>
         </Box>
       )
-      // a section folds shut from its heading; the count stays in view
-      const section = (id: string, icon: string, title: string, count: number, tone: 'text-accent' | 'text-warning' | 'text-secondary', body: () => JSX.Element) => (
-        <Box key={`section-${id}`} flexDirection="column" gap={1}>
-          {heading(id, [
-            <Text key="title" size="heading" weight="semibold" color={tone}>
-              {`${icon} ${title} `}
-            </Text>,
-            <Text key="count" size="caption" tabular color="text-muted">
-              {String(count)}
-            </Text>,
-          ])}
-          {!shut.includes(id) && (
-            <Box flexDirection="column" paddingLeft={1}>
-              {body()}
-            </Box>
-          )}
-        </Box>
-      )
+      // one list at a time, picked from tabs that carry the counts
+      const tabs = [
+        ['progress', '🔨 In progress', inProgressCount],
+        ['waiting', '🚧 Blocked', waitingCount],
+        ['todo', '📋 To do', snap.toDo.length],
+      ] as const
+      const current = tabs.some(([id]) => id === openTab) ? openTab : 'progress'
+      const section = (id: string, body: () => JSX.Element) => (id === current ? <Box key={`section-${id}`} flexDirection="column">{body()}</Box> : null)
+      const ago = age(snap.at)
 
       return (
         <Box flexDirection="column" gap={2}>
@@ -810,17 +811,16 @@ export const register: Register = (on, options) => {
               <Text size="title" weight="semibold">
                 🗂️ Board
               </Text>
-              <Box gap={1}>
+              <Box gap={1} alignItems="center">
+                <Text size="caption" color="text-muted">
+                  {ago === '' ? 'Refreshed just now' : `Refreshed ${ago} ago`}
+                </Text>
                 {snap.boardUrl !== null && (
                   <Button key="open-board" label={`↗ Open ${snap.boardName ?? 'board'}`} onPress={() => void $.process.run(['open', snap.boardUrl ?? ''])} />
                 )}
                 <Button key="refresh" label="↻ Refresh" plain dimColor onPress={() => void Promise.all([refreshBoard($), scanSent($)]).catch(() => undefined)} />
               </Box>
             </Box>
-            <Text color="text-muted">
-              {inProgressCount} in progress, {waitingCount} blocked, {snap.toDo.length} to do
-              {age(snap.at) === '' ? '' : `. Refreshed ${age(snap.at)} ago`}
-            </Text>
             {!snap.configured && (
               <Box flexDirection="column" gap={1} borderStyle="round" borderColor="border-accent" paddingX={1}>
                 <Text>
@@ -850,7 +850,22 @@ export const register: Register = (on, options) => {
             </Box>
           </Box>
 
-          {section('progress', '🔨', 'In progress', inProgressCount, 'text-accent', () => (
+          <Box flexDirection="column" gap={1}>
+          <Box gap={1} flexWrap="wrap" alignItems="center">
+            {tabs.map(([id, title, count]) => (
+              <Button key={`tab-${id}`} {...(id === current ? {} : { plain: true as const })} onPress={() => void pickTab($, id)}>
+                {[
+                  <Text key="title" weight={id === current ? 'semibold' : 'regular'}>
+                    {`${title} `}
+                  </Text>,
+                  <Text key="count" tabular color="text-muted">
+                    {String(count)}
+                  </Text>,
+                ]}
+              </Button>
+            ))}
+          </Box>
+          {section('progress', () => (
             <Box flexDirection="column" gap={0}>
               {snap.jiraError !== null && note(snap.jiraError)}
               {snap.inProgress.map(i =>
@@ -864,7 +879,7 @@ export const register: Register = (on, options) => {
             </Box>
           ))}
 
-          {section('waiting', '🚧', 'Blocked', waitingCount, 'text-warning', () => (
+          {section('waiting', () => (
             <Box flexDirection="column" gap={0}>
               {snap.githubError !== null && note(snap.githubError)}
               {groups.map(g => {
@@ -906,13 +921,14 @@ export const register: Register = (on, options) => {
             </Box>
           ))}
 
-          {section('todo', '📋', 'To do', snap.toDo.length, 'text-secondary', () => (
+          {section('todo', () => (
             <Box flexDirection="column" gap={0}>
               {toDo.map(i => issueRow(i))}
               {snap.toDo.length > toDo.length && note(`${snap.toDo.length - toDo.length} more in Jira`)}
               {snap.toDo.length === 0 && snap.jiraError === null && note('Nothing to do. Ask for the next ticket.')}
             </Box>
           ))}
+          </Box>
         </Box>
       )
     })

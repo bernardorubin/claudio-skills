@@ -165,8 +165,12 @@ test('the board lists work in progress, what waits on whom and what is next, and
   on('ui.open', () => ({ value: { isPlaced: true as const } }))
   on('ui.toast', () => ({ value: undefined }))
   on('session.cwd', () => ({ value: '/Users/test' }))
-  on('store.get', ($, e) => ({ value: e.key === 'boardFolded' ? undefined : true }))
-  on('store.set', () => ({ value: undefined }))
+  const stored = new Map<string, unknown>()
+  on('store.get', ($, e) => ({ value: e.key === 'boardFolded' || e.key === 'boardTab' ? undefined : true }))
+  on('store.set', ($, e) => {
+    stored.set(e.key, e.value)
+    return { value: undefined }
+  })
   on('store.delete', () => ({ value: undefined }))
   on('command.register', ($, e) => ({ value: { command: e.name } }))
   on('session.start', () => ({ cwd: '/Users/test' }))
@@ -182,14 +186,15 @@ test('the board lists work in progress, what waits on whom and what is next, and
 
   const ui0 = await $.ui.mount({ plugin: 'claudio', surface: 'desktop', ...PANE })
   const missing: string[] = []
-  for (const text of ['🔨 In progress', '🚧 Blocked', '📋 To do', 'Nick Conn', 'Jose', 'Reviewers', '1 Slack reply', '1 ticket to finish', 'HPY-7100 summary', 'HPY-7110 summary', '@Nick can you rotate the backend keys?']) {
+  for (const text of ['🔨 In progress', '🚧 Blocked', '📋 To do', 'HPY-7100 summary']) {
     if ((await ui0.find({ type: 'Text', text })) === undefined) missing.push(text)
   }
   expect(missing).toEqual([])
-  expect(await ui0.find({ type: 'Text', text: 'api#41' })).toBeDefined()
+  // the board opens on In progress; the other tabs' lists aren't drawn
+  expect(await ui0.find({ type: 'Text', text: 'HPY-7110 summary' })).toBeUndefined()
+  expect(await ui0.find({ type: 'Text', text: 'Nick Conn' })).toBeUndefined()
   // opening a ticket shows its PRs and links; the draft PR sits under its ticket
   expect((await ui0.find({ key: 'open-board' }))?.props.label).toBe('↗ Open Jira Web Board')
-  expect(await ui0.find({ type: 'Text', text: '@Nick' })).toBeDefined() // mentions drawn apart, in purple
   await ui0.select({ key: 'triage', value: '/vercel-triage' })
   expect(filled).toEqual(['/vercel-triage'])
   // Handle a message lists the people you messaged lately; a pick hands their name to /handle-slack
@@ -200,8 +205,20 @@ test('the board lists work in progress, what waits on whom and what is next, and
   await ui0.select({ key: 'handle-who', value: 'Nick Conn' })
   expect(filled).toEqual(['/vercel-triage', '/handle-slack Nick Conn'])
   filled.length = 0
-  await ui0.press({ key: 'toggle-issue-HPY-7100' })
+  await ui0.press({ key: 'tab-waiting' })
   await ui0.unmount()
+  const blocked = await $.ui.mount({ plugin: 'claudio', surface: 'desktop', ...PANE })
+  for (const text of ['Nick Conn', 'Jose', 'Reviewers', '1 Slack reply', '1 ticket to finish', 'api#41', '@Nick can you rotate the backend keys?']) {
+    if ((await blocked.find({ type: 'Text', text })) === undefined) missing.push(text)
+  }
+  expect(missing).toEqual([])
+  expect(await blocked.find({ type: 'Text', text: '@Nick' })).toBeDefined() // mentions drawn apart, in purple
+  expect(await blocked.find({ type: 'Text', text: 'HPY-7100 summary' })).toBeUndefined()
+  await blocked.press({ key: 'tab-progress' })
+  await blocked.unmount()
+  const progress = await $.ui.mount({ plugin: 'claudio', surface: 'desktop', ...PANE })
+  await progress.press({ key: 'toggle-issue-HPY-7100' })
+  await progress.unmount()
   const opened = await $.ui.mount({ plugin: 'claudio', surface: 'desktop', ...PANE })
   const links = (await opened.findAll({ type: 'Link' })).map(l => String(l.props.label))
   expect(links).toContain('web#668')
@@ -220,15 +237,16 @@ test('the board lists work in progress, what waits on whom and what is next, and
   expect(filled).toEqual(['/wrap-session'])
   expect(runs.some(r => r[0] === 'gh' && r.includes('--owner') && r.includes('acme'))).toBe(true)
 
-  // Open board opens the project's board; a heading folds its section shut
+  // Open board opens the project's board; a tab shows its list and is kept for the next session
   await ui.press({ key: 'open-board' })
   expect(runs).toContainEqual(['open', 'https://acme.atlassian.net/jira/board/1'])
-  await ui.press({ key: 'fold-todo' })
+  await ui.press({ key: 'tab-todo' })
   await ui.unmount()
-  const folded = await $.ui.mount({ plugin: 'claudio', surface: 'desktop', ...PANE })
-  expect(await folded.find({ type: 'Text', text: 'HPY-7110 summary' })).toBeUndefined()
-  expect(await folded.find({ type: 'Text', text: '📋 To do' })).toBeDefined()
-  await folded.unmount()
+  const todo = await $.ui.mount({ plugin: 'claudio', surface: 'desktop', ...PANE })
+  expect(await todo.find({ type: 'Text', text: 'HPY-7110 summary' })).toBeDefined()
+  expect(stored.get('boardTab')).toBe('todo')
+  await todo.press({ key: 'tab-waiting' })
+  await todo.unmount()
   const ui2 = await $.ui.mount({ plugin: 'claudio', surface: 'desktop', ...PANE })
 
   // a row opens to its whole message and actions; They replied asks Claude to check Slack
