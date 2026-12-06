@@ -839,16 +839,14 @@ export const register: Register = (on, options) => {
           </Box>
 
           {section('progress', '🔨', 'In progress', inProgressCount, 'text-accent', () => (
-            <Box flexDirection="column" gap={1}>
+            <Box flexDirection="column" gap={0}>
               {snap.jiraError !== null && note(snap.jiraError)}
-              {snap.inProgress.map(i => (
-                <Box key={`card-${i.key}`} flexDirection="column" borderStyle="round" borderColor="border" backgroundColor="surface-1" paddingX={1}>
-                  {issueRow(
-                    i,
-                    snap.prs.filter(p => p.ticket === i.key),
-                  )}
-                </Box>
-              ))}
+              {snap.inProgress.map(i =>
+                issueRow(
+                  i,
+                  snap.prs.filter(p => p.ticket === i.key),
+                ),
+              )}
               {loosePrs.map(prRow)}
               {inProgressCount === 0 && snap.jiraError === null && note('Nothing in progress. Pick something from To do.')}
             </Box>
