@@ -574,7 +574,9 @@ export const register: Register = (on, options) => {
 
     on('ui.render', { component: 'Pane', requestId: BOARD }, async ($, e) => {
       const { Box, Text, Button, Link } = $.ui.resolve(e)
-      const snap = await read($, board)
+      // a board saved by an older version of the mod (before a reload) lacks the newer fields
+      const saved = await read($, board)
+      const snap = saved === null ? null : { ...saved, owners: saved.owners ?? [], configured: saved.configured ?? true, boardUrl: saved.boardUrl ?? null }
       const rows = await read($, waiting)
       const shut = await read($, folded)
       const now = await $.clock.now()
