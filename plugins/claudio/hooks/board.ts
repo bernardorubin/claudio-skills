@@ -133,10 +133,9 @@ export const groupWaiting = (snap: BoardSnap | null, rows: readonly WaitingRow[]
   return [...groups].map(([person, items]) => ({ person, items: [...items].sort((a, b) => a.since - b.since) })).sort((a, b) => oldest(a.items) - oldest(b.items))
 }
 
-// What "They replied" puts in the prompt: enough for Claude to find the thread and clear the row.
+// What "They replied" puts in the prompt: /handle-slack reads the reply, acts on it and clears the row.
 export const repliedPrompt = (who: string, item: WaitingItem) =>
-  `${who} replied on Slack${item.label === 'Slack' ? '' : ` in ${item.label}`} to my ask: "${item.detail}"${item.url === '' ? '' : ` (${item.url})`}. ` +
-  `Read the reply and tell me what they said, then remove "${item.rowId ?? ''}" from ~/.config/claudio/waiting-on.json.`
+  `/handle-slack ${who}: reply to my ask "${item.detail}"${item.url === '' ? '' : ` ${item.url}`} (board row ${item.rowId ?? ''})`
 
 export const ageOf = (since: number, now: number) => {
   const m = Math.max(0, Math.round((now - since) / 60_000))

@@ -249,8 +249,13 @@ const startBoard = async ($: EngineInterface) => {
 }
 
 // The buttons put a command in the prompt box; the engine has no call that submits one, so Enter runs it.
-const SESSION_COMMANDS = [
+// Each row of buttons is a group: the work in front of you, the session, then triage.
+const WORK_COMMANDS = [
   ['🚀 Ship it', '/shipit'],
+  ['🔍 Review & promote', '/review-and-promote '],
+  ['💬 Handle a message', '/handle-slack '],
+] as const
+const SESSION_COMMANDS = [
   ['🎁 Wrap session', '/wrap-session'],
   ['🤝 Handoff', '/handoff'],
   ['📝 Standup', '/standup'],
@@ -652,7 +657,7 @@ export const register: Register = (on, options) => {
               )}
             </Box>
             {isOpen && (
-              <Box flexDirection="column" gap={1} paddingLeft={3} paddingBottom={1}>
+              <Box flexDirection="column" gap={0} paddingLeft={3} paddingBottom={1}>
                 {r.details}
               </Box>
             )}
@@ -661,12 +666,17 @@ export const register: Register = (on, options) => {
       }
       const more = (text: string) => text.split('\n').slice(1).filter(l => l.trim() !== '')
       const fill = (text: string) => void $.prompt.fill({ text, mode: 'replace' })
-      // a row's own skill buttons carry its ticket or PR into the command
-      const actions = (id: string, buttons: [string, string][]) => (
-        <Box key="actions" gap={1} flexWrap="wrap">
-          {buttons.map(([label, command]) => (
+      const openUrl = (url: string) => void $.process.run(['open', url])
+      // an open row's one line: its facts, a button that opens it, and its own skill buttons (which
+      // carry the row's ticket or PR into the command)
+      const bar = (id: string, b: { meta?: string; open?: [string, string]; commands?: [string, string][]; extra?: JSX.Element[] }) => (
+        <Box key="bar" gap={1} flexWrap="wrap" alignItems="center">
+          {b.meta !== undefined && b.meta !== '' && <Text color="text-muted">{b.meta}</Text>}
+          {b.open !== undefined && <Button key={`open-${id}`} label={`↗ ${b.open[0]}`} plain onPress={() => openUrl(b.open?.[1] ?? '')} />}
+          {(b.commands ?? []).map(([label, command]) => (
             <Button key={`act-${id}-${command}`} label={label} onPress={() => fill(command)} />
           ))}
+          {b.extra}
         </Box>
       )
       const prRow = (p: BoardPr) =>
@@ -676,9 +686,11 @@ export const register: Register = (on, options) => {
           title: p.title,
           right: p.isDraft ? 'draft' : age(p.updated),
           details: [
-            <Text key="meta" color="text-muted">{`${p.repo}, ${p.isDraft ? 'draft' : 'ready for review'}, updated ${age(p.updated) || 'just now'} ago`}</Text>,
-            <Link key="open" href={p.url} label="Open on GitHub" />,
-            actions(`pr-${p.url}`, [['🔁 Review cycle', `/review-cycle ${p.url}`]]),
+            bar(`pr-${p.url}`, {
+              meta: `${p.repo}, ${p.isDraft ? 'draft' : 'ready for review'}, updated ${age(p.updated) || 'just now'} ago`,
+              open: ['GitHub', p.url],
+              commands: [['🔁 Review cycle', `/review-cycle ${p.url}`]],
+            }),
           ],
         })
       const issueRow = (i: BoardIssue, prs: BoardPr[] = []) =>
@@ -688,18 +700,17 @@ export const register: Register = (on, options) => {
           title: i.summary,
           right: i.status,
           details: [
-            <Text key="meta" color="text-muted">{`${i.status}${i.assignee === null ? '' : `, ${i.assignee}`}, updated ${age(i.updated) || 'just now'} ago`}</Text>,
+            bar(`issue-${i.key}`, {
+              meta: `${i.status}${i.assignee === null ? '' : `, ${i.assignee}`}, updated ${age(i.updated) || 'just now'} ago`,
+              open: ['Jira', i.url],
+              commands: [['🚀 Ship it', `/shipit ${i.key}`], ...(/ready for qa/i.test(i.status) ? [['🧪 QA', `/qa ${i.key}`] as [string, string]] : [])],
+            }),
             ...prs.map(p => (
               <Box key={`pr-${p.url}`} gap={1}>
                 <Link href={p.url} label={`${p.repo.split('/').pop()}#${p.number}`} />
                 <Text wrap="wrap">{p.title}</Text>
               </Box>
             )),
-            <Link key="open" href={i.url} label="Open in Jira" />,
-            actions(`issue-${i.key}`, [
-              ['🚀 Ship it', `/shipit ${i.key}`],
-              ...(/ready for qa/i.test(i.status) ? [['🧪 QA', `/qa ${i.key}`] as [string, string]] : []),
-            ]),
           ],
         })
 
@@ -756,8 +767,13 @@ export const register: Register = (on, options) => {
               </Box>
             )}
             <Box gap={1} flexWrap="wrap">
+              {WORK_COMMANDS.map(([label, command], i) => (
+                <Button key={`cmd-${command.trim()}`} label={label} variant={i === 0 ? 'primary' : 'secondary'} onPress={() => fill(command)} />
+              ))}
+            </Box>
+            <Box gap={1} flexWrap="wrap">
               {SESSION_COMMANDS.map(([label, command], i) => (
-                <Button key={`cmd-${command}`} label={label} variant={i === 0 ? 'primary' : 'secondary'} onPress={() => fill(command)} />
+                <Button key={`cmd-${command}`} label={label} plain onPress={() => fill(command)} />
               ))}
             </Box>
             <Box gap={1} flexWrap="wrap" alignItems="center">
@@ -800,32 +816,32 @@ export const register: Register = (on, options) => {
                         label: item.label,
                         title: item.detail,
                         right: age(item.since),
-                        details: [
-                          // a Slack ask shows its whole message; a ticket or PR its extra lines
-                          ...(item.reason === 'reply'
+                        details:
+                          item.reason === 'reply'
                             ? [
                                 <Text key="whole" wrap="wrap">
                                   {mentioned(item.full)}
                                 </Text>,
+                                bar(`wait-${item.rowId}`, {
+                                  ...(item.url === '' ? {} : { open: ['Slack', item.url] as [string, string] }),
+                                  extra: [
+                                    <Button key={`replied-${item.rowId}`} label="💬 They replied" variant="primary" onPress={() => fill(repliedPrompt(g.person, item))} />,
+                                    <Button key={`dismiss-${item.rowId}`} label="✕ Dismiss" plain dimColor onPress={() => void markAnswered($, item.rowId ?? '')} />,
+                                  ],
+                                }),
                               ]
-                            : more(item.full).map((l, n) => (
-                                <Text key={`more-${n}`} wrap="wrap" color="text-secondary">
-                                  {l}
-                                </Text>
-                              ))),
-                          ...(item.url === ''
-                            ? []
-                            : [<Link key="open" href={item.url} label={item.reason === 'reply' ? 'Open in Slack' : item.label.includes('#') ? 'Open on GitHub' : 'Open in Jira'} />]),
-                          ...(item.reason === 'review' ? [actions(`wait-${item.url}`, [['🔁 Review cycle', `/review-cycle ${item.url}`]])] : []),
-                          ...(item.rowId === undefined
-                            ? []
                             : [
-                                <Box key="actions" gap={1}>
-                                  <Button key={`replied-${item.rowId}`} label="💬 They replied" variant="primary" onPress={() => void $.prompt.fill({ text: repliedPrompt(g.person, item), mode: 'replace' })} />
-                                  <Button key={`dismiss-${item.rowId}`} label="✕ Dismiss" plain dimColor onPress={() => void markAnswered($, item.rowId ?? '')} />
-                                </Box>,
-                              ]),
-                        ],
+                                bar(`wait-${item.url}`, {
+                                  meta: more(item.full).join(', '),
+                                  ...(item.url === '' ? {} : { open: [item.reason === 'review' ? 'GitHub' : 'Jira', item.url] as [string, string] }),
+                                  commands:
+                                    item.reason === 'review'
+                                      ? [['🔁 Review cycle', `/review-cycle ${item.url}`]]
+                                      : item.reason === 'finish'
+                                        ? [['🔍 Review & promote', `/review-and-promote ${item.label}`]]
+                                        : [],
+                                }),
+                              ],
                       }),
                     )}
                   </Box>

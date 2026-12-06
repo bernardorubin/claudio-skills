@@ -161,11 +161,14 @@ test('the board lists work in progress, what waits on whom and what is next, and
   await ui0.unmount()
   const opened = await $.ui.mount({ plugin: 'claudio', surface: 'desktop', ...PANE })
   const links = (await opened.findAll({ type: 'Link' })).map(l => String(l.props.label))
-  expect(links).toEqual(expect.arrayContaining(['web#668', 'Open in Jira']))
+  expect(links).toContain('web#668')
+  expect(await opened.find({ key: 'open-issue-HPY-7100' })).toBeDefined() // the open button sits on the status line
   // an open ticket carries its key into Ship it; the top row has Ship it for the current work
   await opened.press({ key: 'act-issue-HPY-7100-/shipit HPY-7100' })
   expect(filled).toEqual(['/shipit HPY-7100'])
   expect(await opened.find({ key: 'cmd-/shipit' })).toBeDefined()
+  await opened.press({ key: 'cmd-/review-and-promote' })
+  expect(filled).toEqual(['/shipit HPY-7100', '/review-and-promote '])
   filled.length = 0
   await opened.unmount()
   const ui = await $.ui.mount({ plugin: 'claudio', surface: 'desktop', ...PANE })
@@ -192,8 +195,7 @@ test('the board lists work in progress, what waits on whom and what is next, and
   await ui2.unmount()
   const ui3 = await $.ui.mount({ plugin: 'claudio', surface: 'desktop', ...PANE })
   await ui3.press({ key: 'replied-nick-1205-1143.md' })
-  expect(filled[1]).toContain('Nick Conn replied on Slack in #team-software')
-  expect(filled[1]).toContain('remove "nick-1205-1143.md" from ~/.config/claudio/waiting-on.json')
+  expect(filled[1]).toBe('/handle-slack Nick Conn: reply to my ask "@Nick can you rotate the backend keys?" https://x.slack.com/archives/C1/p1 (board row nick-1205-1143.md)')
   await ui3.press({ key: 'dismiss-nick-1205-1143.md' })
   for (let i = 0; i < 20; i++) await Promise.resolve()
   expect(JSON.parse(files.get('/Users/test/.config/claudio/waiting-on.json') ?? '{}').rows).toEqual([])
