@@ -1006,7 +1006,7 @@ export const register: Register = (on, options) => {
             </Box>
             <Box gap={1} flexWrap="wrap" alignItems="center">
               {personPicker('review-who', '🔍 Review & promote', '/review-and-promote')}
-              {personPicker('handle-who', '💬 Handle a message', '/handle-slack')}
+              {personPicker('handle-who', '💬 Handle a Slack message', '/handle-slack')}
               {personPicker('assign-who', '📌 Assign next to', '/assign-next')}
               <Select
                 key="triage"
