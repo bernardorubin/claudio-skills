@@ -666,7 +666,7 @@ export const register: Register = (on, options) => {
               )}
             </Box>
             {isOpen && (
-              <Box flexDirection="column" gap={0} paddingLeft={3} paddingBottom={1}>
+              <Box flexDirection="column" gap={0} paddingLeft={1} paddingBottom={1}>
                 {r.details}
               </Box>
             )}
@@ -681,7 +681,7 @@ export const register: Register = (on, options) => {
       const bar = (id: string, b: { meta?: string; open?: [string, string]; commands?: [string, string][]; extra?: JSX.Element[] }) => (
         <Box key="bar" gap={1} flexWrap="wrap" alignItems="center">
           {b.meta !== undefined && b.meta !== '' && <Text color="text-muted">{b.meta}</Text>}
-          {b.open !== undefined && <Button key={`open-${id}`} label={`↗ ${b.open[0]}`} plain onPress={() => openUrl(b.open?.[1] ?? '')} />}
+          {b.open !== undefined && <Button key={`open-${id}`} label={`↗ ${b.open[0]}`} onPress={() => openUrl(b.open?.[1] ?? '')} />}
           {(b.commands ?? []).map(([label, command]) => (
             <Button key={`act-${id}-${command}`} label={label} onPress={() => fill(command)} />
           ))}
@@ -772,19 +772,35 @@ export const register: Register = (on, options) => {
       const inProgressCount = snap.inProgress.length + loosePrs.length
       const toDo = snap.toDo.slice(0, 15)
 
+      // a heading folds what's under it; its caret sits where a row's does, so the levels line up
+      const heading = (id: string, parts: JSX.Element[]) => (
+        <Box>
+          <Button key={`fold-${id}`} plain onPress={() => void toggleFold($, id)}>
+            {[
+              <Text key="caret" color="text-muted">
+                {shut.includes(id) ? '▸ ' : '▾ '}
+              </Text>,
+              ...parts,
+            ]}
+          </Button>
+        </Box>
+      )
       // a section folds shut from its heading; the count stays in view
       const section = (id: string, icon: string, title: string, count: number, tone: 'text-accent' | 'text-warning' | 'text-secondary', body: () => JSX.Element) => (
         <Box key={`section-${id}`} flexDirection="column" gap={1}>
-          <Box gap={1} alignItems="center">
-            <Button key={`fold-${id}`} label={shut.includes(id) ? '▸' : '▾'} plain dimColor onPress={() => void toggleFold($, id)} />
-            <Text size="heading" weight="semibold" color={tone}>
-              {icon} {title}
-            </Text>
-            <Text size="caption" tabular color="text-muted">
-              {count}
-            </Text>
-          </Box>
-          {!shut.includes(id) && body()}
+          {heading(id, [
+            <Text key="title" size="heading" weight="semibold" color={tone}>
+              {`${icon} ${title} `}
+            </Text>,
+            <Text key="count" size="caption" tabular color="text-muted">
+              {String(count)}
+            </Text>,
+          ])}
+          {!shut.includes(id) && (
+            <Box flexDirection="column" paddingLeft={1}>
+              {body()}
+            </Box>
+          )}
         </Box>
       )
 
@@ -817,17 +833,15 @@ export const register: Register = (on, options) => {
                 </Box>
               </Box>
             )}
-            <Box gap={1} flexWrap="wrap">
+            <Box gap={1} flexWrap="wrap" alignItems="center">
               <Button key="cmd-/shipit" label="🚀 Ship it" variant="primary" onPress={() => fill('/shipit')} />
-              {personPicker('review-who', '🔍 Review & promote', '/review-and-promote')}
-              {personPicker('handle-who', '💬 Handle a message from', '/handle-slack')}
-            </Box>
-            <Box gap={1} flexWrap="wrap">
-              {SESSION_COMMANDS.map(([label, command], i) => (
+              {SESSION_COMMANDS.map(([label, command]) => (
                 <Button key={`cmd-${command}`} label={label} plain onPress={() => fill(command)} />
               ))}
             </Box>
             <Box gap={1} flexWrap="wrap" alignItems="center">
+              {personPicker('review-who', '🔍 Review & promote', '/review-and-promote')}
+              {personPicker('handle-who', '💬 Handle a message from', '/handle-slack')}
               <Select
                 key="triage"
                 label="🧭 Triage"
@@ -853,7 +867,7 @@ export const register: Register = (on, options) => {
           ))}
 
           {section('waiting', '🚧', 'Blocked', waitingCount, 'text-warning', () => (
-            <Box flexDirection="column" gap={1}>
+            <Box flexDirection="column" gap={0}>
               {snap.githubError !== null && note(snap.githubError)}
               {groups.map(g => {
                 const id = `who:${g.person}`
@@ -862,17 +876,16 @@ export const register: Register = (on, options) => {
                 const shown = all ? g.items : g.items.slice(0, 5)
                 return (
                   <Box key={`who-${g.person}`} flexDirection="column">
-                    <Box gap={1} alignItems="center">
-                      <Button key={`fold-${id}`} label={shut.includes(id) ? '▸' : '▾'} plain dimColor onPress={() => void toggleFold($, id)} />
-                      <Text weight="semibold" color="text-warning" wrap="truncate-end">
-                        {g.person}
-                      </Text>
-                      <Text size="caption" color="text-muted">
+                    {heading(id, [
+                      <Text key="who" weight="semibold" color="text-warning">
+                        {`${g.person} `}
+                      </Text>,
+                      <Text key="sum" size="caption" color="text-muted">
                         {reasonSummary(g.items)}
-                      </Text>
-                    </Box>
+                      </Text>,
+                    ])}
                     {!shut.includes(id) && (
-                      <Box flexDirection="column" paddingLeft={3}>
+                      <Box flexDirection="column" paddingLeft={1} paddingBottom={1}>
                         {shown.map(item =>
                           row({
                             id: `wait-${item.rowId ?? item.url ?? item.label}`,
