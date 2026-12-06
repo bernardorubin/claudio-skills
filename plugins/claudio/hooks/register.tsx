@@ -874,7 +874,7 @@ export const register: Register = (on, options) => {
                       </Text>
                     </Box>
                     {!shut.includes(id) && (
-                      <Box flexDirection="column" borderStyle="round" borderColor="border" paddingX={1}>
+                      <Box flexDirection="column" paddingLeft={3}>
                         {shown.map(item =>
                           row({
                             id: `wait-${item.rowId ?? item.url ?? item.label}`,
