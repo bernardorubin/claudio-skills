@@ -183,6 +183,13 @@ export const workspaceOf = (md: string) => {
   return url === undefined ? undefined : new URL(url).host
 }
 
+// Whether a Slack link is in this project's workspace: every link is when the project names none,
+// and so is an ask with no Slack link (nothing says where it went).
+export const inWorkspace = (url: string, workspace: string | null) => {
+  if (workspace === null || !/^https:\/\/[^/]*slack\.com\//.test(url)) return true
+  return new URL(url).host.includes(workspace)
+}
+
 // Who the pane's person pickers offer, newest first: people from your drafts in this project's
 // workspace (all of them when it names none; a draft with no Slack link counts for every project),
 // whoever holds a ticket you handed off, whoever you wait on in Slack, and the project's own list.
