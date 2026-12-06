@@ -65,7 +65,8 @@ test('shows where to post above the message and copies the message alone', async
     await ui.press({ key: `copy-${NAME}` })
     await ui.unmount()
   }
-  const script = runs[0]?.join(' ') ?? ''
+  // the board mod runs its own commands too; the copy is the first osascript
+  const script = runs.find(r => r[0] === 'osascript')?.join(' ') ?? ''
   expect(script).toContain('@Nick fixed it')
   expect(script).not.toContain('post_in')
   // the pane's mention highlight is display-only: the copy stays exactly the draft

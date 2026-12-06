@@ -408,6 +408,19 @@ On your turn past 60% context it also says `Context N% full: try /compact or /cl
 
 Desktop draws an animated SVG (still under reduced motion); the terminal draws its one-row text sprite stepping every half second. It shows with or without the usage bars, and gives way when the band is too narrow for both. An approved command keeps "Needs you" until it finishes, since no event marks the moment a dialog is approved. Off by default: turn on the **Pet** option in `/config`, or set `pluginConfigs["claudio@claudio"].options.pet` to `true`. While it's off, one toast per install points at it, since an update skips the install screen that lists new options.
 
+### `/board`
+
+A pane beside the chat with where your work stands, read live from Jira and GitHub (nothing to keep in sync):
+
+- **Buttons**: Wrap session, Handoff, Super-triage and Standup put that command in the prompt box (press Enter to run it; a mod can fill the box but not submit it).
+- **In progress**: your Jira tickets in progress (not Blocked), each with its open PRs, plus draft PRs with no such ticket.
+- **Waiting on**, grouped by person: Slack asks you sent that are still unanswered, tickets you reported that someone else holds, your Blocked tickets (under the ticket blocking them), and your ready PRs waiting on a review or merge. Each row shows its age.
+- **To do**: your To Do tickets in Jira's rank order (up to 15).
+
+Slack asks come from your drafts: once you press Sent (in the `/slack-drafts` pane or on the phone page) on a draft that tags someone or asks a question, the board adds a row from its `tag` and `post_in` lines. `/slack-triage` removes the rows that got a reply, and each row has a Done button. They live in `~/.config/claudio/waiting-on.json`.
+
+Jira goes through your `jira-curl` instance (set `{ "jiraInstance": "<name>" }` in `~/.config/claudio/board.json`) and GitHub through `gh`; a source that fails shows its error and the rest still draws. It refreshes every five minutes and on the Refresh button. On by default; turn off the **Board** option in `/config` to remove it.
+
 ### `/slack-drafts`
 
 A pane for the drafts `/write-slack-message` saves to `~/Desktop/slack-drafts/`. For the same drafts on your iPhone, with Slack formatting intact, install the optional [`slack-drafts-mobile`](../slack-drafts-mobile/README.md) plugin: it syncs this folder to a small page on your own Vercel account.

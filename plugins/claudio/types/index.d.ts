@@ -3,6 +3,22 @@ export type Draft = { name: string; path: string; mtimeMs: number; text: string 
 // A pose the pet holds for a few seconds: a new session, a finished turn, a failed tool.
 export type Flash = 'greeting' | 'done' | 'error'
 
+// The /board pane's view of Jira and GitHub, refetched every few minutes.
+export type BoardIssue = { key: string; summary: string; status: string; assignee: string | null; blockedBy: string[]; updated: number; url: string }
+export type BoardPr = { repo: string; number: number; title: string; url: string; isDraft: boolean; updated: number; ticket: string | null }
+export type BoardSnap = {
+  inProgress: BoardIssue[]
+  toDo: BoardIssue[]
+  blocked: BoardIssue[]
+  handedOff: BoardIssue[]
+  prs: BoardPr[]
+  jiraError: string | null
+  githubError: string | null
+  at: number
+}
+// A sent Slack draft still waiting on a reply; /slack-triage drops it once answered.
+export type WaitingRow = { id: string; who: string; what: string; where: string; whereUrl: string; since: number }
+
 export type UsageSnap = {
   context: { tokens?: number; window: number; percent?: number }
   fiveHour: { kind: string; percentUsed: number; resetsAt?: string } | null
@@ -11,6 +27,6 @@ export type UsageSnap = {
 
 declare module 'claude-code' {
   interface PluginState {
-    'claudio': { drafts: Draft[]; snap: UsageSnap | null; blocked: string | null; tick: number; tool: string | null; plays: number; skill: string | null; outdated: string | null; command: string | null; flash: Flash | null; compacting: boolean; typing: boolean; endedAt: number }
+    'claudio': { drafts: Draft[]; snap: UsageSnap | null; blocked: string | null; tick: number; tool: string | null; plays: number; skill: string | null; outdated: string | null; command: string | null; flash: Flash | null; compacting: boolean; typing: boolean; endedAt: number; board: BoardSnap | null; waiting: WaitingRow[] }
   }
 }

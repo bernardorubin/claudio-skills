@@ -1,7 +1,8 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, SessionContextUsage, SessionRateLimit } from 'claude-code'
 
-import type { Draft, Flash, UsageSnap } from '../types'
+import type { BoardIssue, BoardPr, BoardSnap, Draft, Flash, UsageSnap, WaitingRow } from '../types'
+import { JIRA_FIELDS, JQL, ageOf, groupWaiting, parseIssues, parsePrs, waitingRowFromDraft } from './board'
 import { clipboardScript, labelOf, mentionBlocks, splitDraft } from './slack-html'
 import { captionOf, lookOf, mascotOf, mascotPx, mascotSvg, moodOf, petColor, petFrame, signatureOf } from './pet'
 import type { Mascot } from './pet'
@@ -109,6 +110,119 @@ const startSlackDrafts = async ($: EngineInterface, sentDays: number) => {
   // watcher if the engine ever grows one
   $.clock.every(3_000, () => void refresh($).catch(() => undefined))
 }
+
+// ── board: the /board pane, what's in progress, what waits on whom, what's next ──
+
+const BOARD = 'board'
+const board = atom({ plugin: 'claudio', key: 'board' } as const, null)
+const waiting = atom({ plugin: 'claudio', key: 'waiting' } as const, [])
+
+const configDir = async ($: EngineInterface) => `${await home($)}/.config/claudio`
+
+// jira-curl lives in ~/.local/bin and gh in Homebrew's bin, which a mod's PATH may not include.
+const runCli = async ($: EngineInterface, argv: string[]) => {
+  const h = await home($)
+  return $.process.run(argv, { env: { HOME: h, PATH: `${h}/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin` } })
+}
+const output = (r: { exitCode: number; stdout: string; stderr: string }, cli: string) => {
+  if (r.exitCode !== 0) throw new Error(r.stderr.trim().split('\n')[0] || `${cli} exited ${r.exitCode}`)
+  return r.stdout
+}
+const messageOf = (reason: unknown) => (reason instanceof Error ? reason.message : String(reason))
+
+const jiraSearch = async ($: EngineInterface, instance: string, jql: string) =>
+  parseIssues(output(await runCli($, ['jira-curl', instance, 'GET', `/rest/api/3/search/jql?jql=${encodeURIComponent(jql)}&fields=${JIRA_FIELDS}&maxResults=50`]), 'jira-curl'))
+
+// The Jira instance is the user's own jira-curl name, kept in ~/.config/claudio/board.json.
+const jiraInstance = async ($: EngineInterface) => {
+  const raw = await $.fs.read(`${await configDir($)}/board.json`).catch(() => null)
+  try {
+    return raw === null ? null : ((JSON.parse(raw) as { jiraInstance?: string }).jiraInstance ?? null)
+  } catch {
+    return null
+  }
+}
+
+const refreshBoard = async ($: EngineInterface) => {
+  const instance = await jiraInstance($)
+  const jira =
+    instance === null
+      ? Promise.reject(new Error('Set "jiraInstance" (your jira-curl instance) in ~/.config/claudio/board.json to see Jira tickets'))
+      : Promise.all([JQL.inProgress, JQL.toDo, JQL.blocked, JQL.handedOff].map(q => jiraSearch($, instance, q)))
+  const github = runCli($, ['gh', 'search', 'prs', '--author=@me', '--state=open', '--limit', '50', '--json', 'number,title,url,isDraft,updatedAt,repository']).then(r =>
+    parsePrs(output(r, 'gh')),
+  )
+  const [j, g] = await Promise.allSettled([jira, github])
+  const [inProgress = [], toDo = [], blocked = [], handedOff = []] = j.status === 'fulfilled' ? j.value : []
+  const snap: BoardSnap = {
+    inProgress,
+    toDo,
+    blocked,
+    handedOff,
+    prs: g.status === 'fulfilled' ? g.value : [],
+    jiraError: j.status === 'rejected' ? messageOf(j.reason) : null,
+    githubError: g.status === 'rejected' ? messageOf(g.reason) : null,
+    at: await $.clock.now(),
+  }
+  await update($, board, () => snap)
+}
+
+// Slack asks still waiting on a reply, in a file /slack-triage can edit too. `seen` holds the sent
+// drafts already read, since sent drafts move to the Trash after a day.
+type WaitingFile = { rows: WaitingRow[]; seen: string[] }
+const waitingPath = async ($: EngineInterface) => `${await configDir($)}/waiting-on.json`
+const readWaiting = async ($: EngineInterface): Promise<WaitingFile> => {
+  const raw = await $.fs.read(await waitingPath($)).catch(() => null)
+  try {
+    const f = raw === null ? null : (JSON.parse(raw) as Partial<WaitingFile>)
+    return { rows: f?.rows ?? [], seen: f?.seen ?? [] }
+  } catch {
+    return { rows: [], seen: [] }
+  }
+}
+const writeWaiting = async ($: EngineInterface, f: WaitingFile) => {
+  await $.process.run(['mkdir', '-p', await configDir($)])
+  await $.fs.write(await waitingPath($), `${JSON.stringify(f, null, 2)}\n`)
+  await update($, waiting, () => f.rows)
+}
+
+// New sent drafts become rows; a file /slack-triage changed shows on the next pass.
+const scanSent = async ($: EngineInterface) => {
+  const f = await readWaiting($)
+  const dir = await sentDirOf($)
+  const fresh = (await $.fs.list(dir).catch(() => [])).filter(x => x.kind === 'file' && x.name.endsWith('.md') && !f.seen.includes(x.name))
+  if (fresh.length === 0) {
+    if (JSON.stringify(await read($, waiting)) !== JSON.stringify(f.rows)) await update($, waiting, () => f.rows)
+    return
+  }
+  const rows = await Promise.all(fresh.map(async x => waitingRowFromDraft(x.name, await $.fs.read(`${dir}/${x.name}`).catch(() => ''), x.mtimeMs)))
+  await writeWaiting($, {
+    rows: [...f.rows, ...rows.filter((r): r is WaitingRow => r !== null)],
+    seen: [...f.seen, ...fresh.map(x => x.name)].slice(-500),
+  })
+}
+
+const markAnswered = async ($: EngineInterface, id: string) => {
+  const f = await readWaiting($)
+  await writeWaiting($, { ...f, rows: f.rows.filter(r => r.id !== id) })
+}
+
+const startBoard = async ($: EngineInterface) => {
+  await $.command.register({ name: 'board', description: "Show what's in progress, what waits on whom, and what's next" })
+  await scanSent($)
+  void refreshBoard($).catch(() => undefined)
+  $.clock.every(60_000, () => void scanSent($).catch(() => undefined))
+  // ponytail: five Jira and GitHub calls every five minutes; a webhook if the engine ever takes one
+  $.clock.every(300_000, () => void refreshBoard($).catch(() => undefined))
+}
+
+// The buttons put a command in the prompt box; the engine has no call that submits one, so Enter runs it.
+const BOARD_COMMANDS = [
+  ['Wrap session', '/wrap-session'],
+  ['Handoff', '/handoff'],
+  ['Super-triage', '/super-triage'],
+  ['Standup', '/standup'],
+] as const
 
 // ── first run: point a new install at /vault-init ──
 
@@ -276,6 +390,7 @@ export const register: Register = (on, options) => {
   const showUsage = options.usageBars === true
   const showPet = options.pet === true
   const sentDays = Number(options.sentDays ?? 1)
+  const showBoard = options.board !== false
 
   on('session.start', async ($, e, next) => {
     const ran = await next(e)
@@ -283,6 +398,7 @@ export const register: Register = (on, options) => {
     const failed = (
       await Promise.allSettled([
         startSlackDrafts($, sentDays),
+        showBoard && startBoard($),
         (showUsage || showPet) && startUsageBars($),
         showPet && startPet($),
         nudgeVault($),
@@ -424,6 +540,87 @@ export const register: Register = (on, options) => {
       </Box>
     )
   })
+
+  if (showBoard) {
+    on('command.run', { command: 'board' }, async $ => {
+      const placed = await $.ui.open({ id: BOARD, title: 'Board', closeOnEscape: true, focus: true })
+      void refreshBoard($).catch(() => undefined)
+      return { text: placed.isPlaced ? 'The board is open' : `The board isn't shown here: ${placed.reason}` }
+    }).catch(() => ({ text: 'The board could not be opened from this session.' }))
+
+    on('ui.render', { component: 'Pane', requestId: BOARD }, async ($, e) => {
+      const { Box, Text, Button, Link } = $.ui.resolve(e)
+      const snap = await read($, board)
+      const rows = await read($, waiting)
+      const now = await $.clock.now()
+      if (snap === null) return <Text dimColor>Loading Jira and GitHub…</Text>
+
+      const age = (since: number) => ageOf(since, now)
+      const prLine = (p: BoardPr) => (
+        <Box key={`pr-${p.url}`} gap={1}>
+          <Link href={p.url} label={`${p.repo}#${p.number}`} />
+          <Text wrap="truncate-end">{p.title}</Text>
+          {p.isDraft && <Text dimColor>draft</Text>}
+        </Box>
+      )
+      const issueBlock = (i: BoardIssue) => (
+        <Box key={`issue-${i.key}`} flexDirection="column">
+          <Box gap={1}>
+            <Link href={i.url} label={i.key} />
+            <Text wrap="truncate-end">{i.summary}</Text>
+            <Text dimColor>{i.status}</Text>
+          </Box>
+          {snap.prs.filter(p => p.ticket === i.key).map(prLine)}
+        </Box>
+      )
+      const section = (title: string, error: string | null, body: JSX.Element[], empty: string) => (
+        <Box flexDirection="column" gap={0}>
+          <Text bold>{title}</Text>
+          {error !== null && <Text dimColor>{error}</Text>}
+          {body.length > 0 ? body : error === null && <Text dimColor>{empty}</Text>}
+        </Box>
+      )
+
+      const working = new Set(snap.inProgress.map(i => i.key))
+      const loosePrs = snap.prs.filter(p => p.isDraft && (p.ticket === null || !working.has(p.ticket)))
+      const groups = groupWaiting(snap, rows)
+      return (
+        <Box flexDirection="column" gap={1}>
+          <Box gap={1} flexWrap="wrap">
+            {BOARD_COMMANDS.map(([label, command]) => (
+              <Button key={`cmd-${command}`} label={label} onPress={() => void $.prompt.fill({ text: command, mode: 'replace' })} />
+            ))}
+          </Box>
+          {section('In progress', snap.jiraError, [...snap.inProgress.map(issueBlock), ...loosePrs.map(prLine)], 'Nothing in progress.')}
+          {section(
+            'Waiting on',
+            snap.githubError,
+            groups.map(g => (
+              <Box key={`who-${g.person}`} flexDirection="column">
+                <Text color="merged">{g.person}</Text>
+                {g.items.map(item => (
+                  <Box key={`wait-${item.rowId ?? item.url ?? item.label}`} gap={1}>
+                    {item.url !== '' ? <Link href={item.url} label={item.label} /> : <Text>{item.label}</Text>}
+                    <Text wrap="truncate-end">{item.detail}</Text>
+                    {age(item.since) !== '' && <Text dimColor>{age(item.since)}</Text>}
+                    {item.rowId !== undefined && (
+                      <Button key={`done-${item.rowId}`} label="Done" plain dimColor onPress={() => void markAnswered($, item.rowId ?? '')} />
+                    )}
+                  </Box>
+                ))}
+              </Box>
+            )),
+            'Nothing waiting on anyone.',
+          )}
+          {section('To do', snap.jiraError === null ? null : '', snap.toDo.slice(0, 15).map(issueBlock), 'Nothing to do.')}
+          <Box gap={1}>
+            <Text dimColor>Refreshed {age(snap.at) || 'just now'}{age(snap.at) ? ' ago' : ''}</Text>
+            <Button label="Refresh" plain dimColor onPress={() => void Promise.all([refreshBoard($), scanSent($)]).catch(() => undefined)} />
+          </Box>
+        </Box>
+      )
+    })
+  }
 
   // A permission dialog blocks until its call resolves (tool.call above clears
   // it); a turn that ends (an interrupt, a rejection) clears whatever is left.

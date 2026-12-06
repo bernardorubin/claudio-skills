@@ -1,0 +1,100 @@
+// The /board pane's pure parts: reading Jira and GitHub answers, turning a sent Slack draft
+// into a "waiting on" row, and grouping what waits on whom. Its hooks live in register.tsx.
+
+import type { BoardIssue, BoardPr, BoardSnap, WaitingRow } from '../types'
+import { draftHeader, labelOf, splitDraft } from './slack-html'
+
+// Jira, through the user's jira-curl instance; currentUser() is whoever that instance signs in as.
+export const JQL = {
+  inProgress: 'assignee = currentUser() AND statusCategory = "In Progress" AND status != Blocked ORDER BY updated DESC',
+  toDo: 'assignee = currentUser() AND statusCategory = "To Do" ORDER BY Rank',
+  blocked: 'assignee = currentUser() AND status = Blocked ORDER BY updated DESC',
+  handedOff: 'reporter = currentUser() AND assignee != currentUser() AND assignee is not EMPTY AND statusCategory != Done ORDER BY updated DESC',
+} as const
+export const JIRA_FIELDS = 'summary,status,assignee,issuelinks,updated'
+
+type JiraIssue = {
+  key: string
+  self: string
+  fields: {
+    summary?: string
+    status?: { name?: string }
+    assignee?: { displayName?: string } | null
+    updated?: string
+    issuelinks?: { type?: { inward?: string }; inwardIssue?: { key?: string } }[]
+  }
+}
+
+export const parseIssues = (json: string): BoardIssue[] =>
+  ((JSON.parse(json) as { issues?: JiraIssue[] }).issues ?? []).map(i => ({
+    key: i.key,
+    summary: i.fields.summary ?? '',
+    status: i.fields.status?.name ?? '',
+    assignee: i.fields.assignee?.displayName ?? null,
+    blockedBy: (i.fields.issuelinks ?? []).flatMap(l =>
+      l.type?.inward === 'is blocked by' && l.inwardIssue?.key ? [l.inwardIssue.key] : [],
+    ),
+    updated: Date.parse(i.fields.updated ?? '') || 0,
+    url: `${new URL(i.self).origin}/browse/${i.key}`,
+  }))
+
+type GhPr = { number: number; title: string; url: string; isDraft: boolean; updatedAt: string; repository: { nameWithOwner: string } }
+
+export const parsePrs = (json: string): BoardPr[] =>
+  (JSON.parse(json) as GhPr[]).map(p => ({
+    repo: p.repository.nameWithOwner,
+    number: p.number,
+    title: p.title,
+    url: p.url,
+    isDraft: p.isDraft,
+    updated: Date.parse(p.updatedAt) || 0,
+    ticket: /\b([A-Z][A-Z0-9]+-\d+)\b/.exec(p.title)?.[1] ?? null,
+  }))
+
+const LINK = /\[([^\]]+)\]\(([^)\s]+)\)/g
+const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
+
+// A sent draft that tags someone or asks a question becomes a row; anything else (a thank-you,
+// an FYI) needs no reply and is skipped.
+export const waitingRowFromDraft = (name: string, md: string, sentAt: number): WaitingRow | null => {
+  const header = draftHeader(md)
+  const { body } = splitDraft(md)
+  const tagged = [...(header.tag ?? '').matchAll(LINK)].map(m => m[1] ?? '').filter(Boolean)
+  if (tagged.length === 0 && !body.includes('?')) return null
+  const where = /\[([^\]]+)\]\(([^)\s]+)\)/.exec(header.post_in ?? '')
+  const first = body.split('\n').map(l => l.trim()).find(l => l !== '') ?? ''
+  const what = first.replace(LINK, '$1')
+  return {
+    id: name,
+    who: tagged.length > 0 ? tagged.join(', ') : capital(labelOf(name).who),
+    what: what.length > 100 ? `${what.slice(0, 99)}…` : what,
+    where: where?.[1] ?? header.post_in ?? '',
+    whereUrl: where?.[2] ?? '',
+    since: sentAt,
+  }
+}
+
+export type WaitingItem = { label: string; detail: string; url: string; since: number; rowId?: string }
+export type WaitingGroup = { person: string; items: WaitingItem[] }
+
+// Everything that waits on someone else, by person, the group with the oldest item first.
+export const groupWaiting = (snap: BoardSnap | null, rows: readonly WaitingRow[]): WaitingGroup[] => {
+  const groups = new Map<string, WaitingItem[]>()
+  const add = (person: string, item: WaitingItem) => groups.set(person, [...(groups.get(person) ?? []), item])
+  for (const r of rows) add(r.who, { label: r.where || 'Slack', detail: r.what, url: r.whereUrl, since: r.since, rowId: r.id })
+  for (const i of snap?.handedOff ?? []) add(i.assignee ?? 'Unassigned', { label: i.key, detail: `${i.summary} · ${i.status}`, url: i.url, since: i.updated })
+  for (const i of snap?.blocked ?? [])
+    add(i.blockedBy.length > 0 ? `Blocked by ${i.blockedBy.join(', ')}` : 'Blocked', { label: i.key, detail: i.summary, url: i.url, since: i.updated })
+  // a ready PR whose ticket isn't in progress waits on a review or a merge
+  const working = new Set((snap?.inProgress ?? []).map(i => i.key))
+  for (const p of snap?.prs ?? [])
+    if (!p.isDraft && (p.ticket === null || !working.has(p.ticket)))
+      add('Review or merge', { label: `${p.repo}#${p.number}`, detail: p.title, url: p.url, since: p.updated })
+  const oldest = (items: WaitingItem[]) => Math.min(...items.map(i => i.since || Infinity))
+  return [...groups].map(([person, items]) => ({ person, items: [...items].sort((a, b) => a.since - b.since) })).sort((a, b) => oldest(a.items) - oldest(b.items))
+}
+
+export const ageOf = (since: number, now: number) => {
+  const m = Math.max(0, Math.round((now - since) / 60_000))
+  return since <= 0 ? '' : m < 60 ? `${m}m` : m < 48 * 60 ? `${Math.round(m / 60)}h` : `${Math.round(m / 1440)}d`
+}
