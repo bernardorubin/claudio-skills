@@ -103,19 +103,19 @@ test('drops waiting rows older than 30 days, and picks the project by folder', a
   })
   const drafted = [
     { name: 'Nick Conn', at: 9, workspace: 'grid-happyring.enterprise.slack.com' },
-    { name: 'Brandt', at: 8, workspace: 'meyer.slack.com' },
+    { name: 'Sam', at: 8, workspace: 'acme.slack.com' },
     { name: 'Dana', at: 7 },
   ]
-  expect(pickerPeople(snapFor('grid-happyring'), drafted, [])).toEqual(['Jose', 'Nick Conn', 'Dana', 'Alexa']) // newest first; Brandt is another workspace
-  expect(pickerPeople(snapFor(null), drafted, [])).toContain('Brandt')
+  expect(pickerPeople(snapFor('grid-happyring'), drafted, [])).toEqual(['Jose', 'Nick Conn', 'Dana', 'Alexa']) // newest first; Sam is another workspace
+  expect(pickerPeople(snapFor(null), drafted, [])).toContain('Sam')
   expect(workspaceOf('---\npost_in: [#eng](https://grid-happyring.enterprise.slack.com/archives/C1/p1)\n---\nhi')).toBe('grid-happyring.enterprise.slack.com')
   expect(mergePeople([{ name: 'Nick', at: 1 }, { name: 'Jose', at: 2 }], [{ name: 'Nick Conn', at: 3 }, { name: 'Jose', at: 1 }])).toEqual([
     { name: 'Nick Conn', at: 3 },
     { name: 'Jose', at: 2 },
   ])
-  const config = { jiraInstance: 'old', projects: { '/u/apps/happy': { jiraInstance: 'happy', githubOwners: ['happy-health'] }, '/u/apps/shopdevs': { githubOwners: ['MeyerCorporation'] } } }
+  const config = { jiraInstance: 'old', projects: { '/u/apps/happy': { jiraInstance: 'happy', githubOwners: ['happy-health'] }, '/u/apps/client': { githubOwners: ['client-org'] } } }
   expect(projectFor(config, '/u/apps/happy/hpy-api')).toEqual({ jiraInstance: 'happy', githubOwners: ['happy-health'] })
-  expect(projectFor(config, '/u/apps/shopdevs/meyer-dashboard')?.jiraInstance).toBeUndefined()
+  expect(projectFor(config, '/u/apps/client/site')?.jiraInstance).toBeUndefined()
   expect(projectFor(config, '/u/apps/happyish')?.jiraInstance).toBe('old')
   expect(projectFor({ projects: config.projects }, '/u/elsewhere')).toBeNull()
 })
@@ -322,14 +322,14 @@ test('a project with no settings still gets a board, from its git remotes, and o
 test('a tracker command prints a JSON array of tickets; anything else is an error', async () => {
   const rows = parseTrackerList(
     JSON.stringify([
-      { key: 'WEB-12', summary: 'Fix the cart', status: 'In Progress', assignee: 'Sam', url: 'https://t.example/WEB-12', updated: '2026-12-05T10:00:00Z', blockedBy: ['WEB-9'] },
-      { key: 'WEB-13', summary: 'No assignee', status: 'To Do', url: 'https://t.example/WEB-13', updated: 5 },
+      { key: 'ACME-12', summary: 'Fix the cart', status: 'In Progress', assignee: 'Sam', url: 'https://t.example/ACME-12', updated: '2026-12-05T10:00:00Z', blockedBy: ['ACME-9'] },
+      { key: 'ACME-13', summary: 'No assignee', status: 'To Do', url: 'https://t.example/ACME-13', updated: 5 },
       { summary: 'no key, dropped' },
     ]),
   )
   expect(rows).toEqual([
-    { key: 'WEB-12', summary: 'Fix the cart', status: 'In Progress', assignee: 'Sam', blockedBy: ['WEB-9'], updated: Date.parse('2026-12-05T10:00:00Z'), url: 'https://t.example/WEB-12' },
-    { key: 'WEB-13', summary: 'No assignee', status: 'To Do', assignee: null, blockedBy: [], updated: 5, url: 'https://t.example/WEB-13' },
+    { key: 'ACME-12', summary: 'Fix the cart', status: 'In Progress', assignee: 'Sam', blockedBy: ['ACME-9'], updated: Date.parse('2026-12-05T10:00:00Z'), url: 'https://t.example/ACME-12' },
+    { key: 'ACME-13', summary: 'No assignee', status: 'To Do', assignee: null, blockedBy: [], updated: 5, url: 'https://t.example/ACME-13' },
   ])
   expect(parseTrackerList('')).toEqual([])
   expect(() => parseTrackerList('{"issues":[]}')).toThrow('it printed no JSON array')
@@ -348,7 +348,7 @@ test('a project on another tracker reads each list through its command', async (
     runs.push([...e.argv])
     const command = e.argv[2] ?? ''
     if (e.argv[0] === '/bin/zsh' && command.endsWith(' inProgress'))
-      return ok(JSON.stringify([{ key: 'WEB-12', summary: 'Fix the cart', status: 'In Progress', url: 'https://t.example/WEB-12', updated: '2026-12-05T10:00:00Z' }]))
+      return ok(JSON.stringify([{ key: 'ACME-12', summary: 'Fix the cart', status: 'In Progress', url: 'https://t.example/ACME-12', updated: '2026-12-05T10:00:00Z' }]))
     if (e.argv[0] === '/bin/zsh' && command.endsWith(' toDo')) return { value: { exitCode: 1, stdout: '', stderr: 'curl: (22) 401', isStdoutTruncated: false, isStderrTruncated: false } }
     if (e.argv[0] === 'gh') return ok('[]')
     return ok('[]')

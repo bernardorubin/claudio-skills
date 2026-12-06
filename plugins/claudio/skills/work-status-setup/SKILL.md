@@ -59,7 +59,7 @@ name as its last argument, every few minutes. It must:
 
 - print, for `inProgress`, `toDo`, `blocked` and `handedOff`, a JSON array of
   `{ "key", "summary", "status", "assignee", "url", "updated", "blockedBy" }`. `key` and `url` are
-  what the row shows and opens (`WEB-12`, the ticket's page), `status` is the tracker's own state
+  what the row shows and opens (`ACME-12`, the ticket's page), `status` is the tracker's own state
   name (the pane colors blocked, review, QA and in-progress names), `assignee` is a display name or
   null, `updated` an ISO date or epoch milliseconds, and `blockedBy` (optional) the keys blocking it;
 - mean by the four lists what the Jira reader means: tickets assigned to the user that are started
