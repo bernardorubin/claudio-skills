@@ -151,7 +151,7 @@ export const STALE_MS = 30 * 86_400_000
 // A tracker other than Jira is a command the pane runs once per list, with the list's name as its
 // last argument (inProgress, toDo, blocked, handedOff); /work-status-setup writes it.
 export type BoardTracker = { name: string; command: string }
-// Jira through the Atlassian MCP connector: the server's name as /mcp lists it, and the site.
+// Jira through the Atlassian plugin's MCP server: its name as /mcp lists it, and the site.
 export type BoardJiraMcp = { server: string; site: string }
 // jiraInstance wins over jiraMcp, and either over tracker, when several are set.
 export type BoardProject = { jiraInstance?: string; jiraMcp?: BoardJiraMcp; tracker?: BoardTracker; githubOwners?: string[]; boardUrl?: string; boardName?: string; slackWorkspace?: string; people?: string[] }
