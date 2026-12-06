@@ -35,6 +35,13 @@ When users update the marketplace and reinstall, the harness pulls from `main` o
 
 `hooks/register.tsx` holds every hook for all three mods because the engine loads one hooks module per plugin, allows one unmatched `session.start` hook, and never follows `$` across an import. Pure helpers (`slack-html.ts`, `usage-bars.ts`, `pet.ts`, `update-check.ts`, `board.ts`) can live in their own files. The `slack-drafts-mobile` page's `slack-html.js` is built from `hooks/slack-html.ts` (command in the claudio README's Developing the mods). Check changes with `claude plugin validate` and `claude plugin test` from `plugins/claudio`. In the desktop app a click on an unfocused pane only focuses it, so pane Buttons need two clicks ([anthropics/claude-code#99395](https://github.com/anthropics/claude-code/issues/99395)); a `ui.focus` workaround was tried in 4.0.1 and cannot work, because the pane already reports itself focused when the hook runs.
 
+Mod UI gotchas (each cost a round trip in the desktop app):
+- `Text` colors must be the theme's keys (`error`, `warning`, `success`, `merged`, `suggestion`, `inactive`); token names like `text-danger` or `text-accent` draw white there.
+- A `Button` holds only strings and `Text`; a `Box` inside one makes the engine refuse the whole render, and the test kit doesn't catch it.
+- A `Select`'s `label` always draws muted, and a pick stays shown until a redraw: put the action's name in the unpicked option and bump an atom on pick.
+- `$.mcp.call` reaches only servers `/mcp` lists (plugin servers like `plugin:atlassian:atlassian`), not the desktop app's own claude.ai connectors; resolve the name with `$.mcp.connect` first.
+- In tests, a missing file is `on('fs.read', () => ({ deny: 'ENOENT' }))`, not an empty value. A dev copy picks up code only after `/reload-plugins`; for a live check, ask the user to press the pane's Refresh rather than wait on a timer.
+
 ## Skills only — no commands
 
 This plugin uses **skills exclusively** (no commands). Skills appear in the slash palette as `/<name>` with no `claudio:` prefix, and **auto-trigger** when Claude matches the user's natural language against the skill's `description`.
