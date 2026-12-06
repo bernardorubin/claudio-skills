@@ -337,7 +337,7 @@ test('a tracker command prints a JSON array of tickets; anything else is an erro
 
 test('a project on another tracker reads each list through its command', async ($, on) => {
   mock.clock(on, { now: Date.parse('2026-12-05T20:00:00Z') })
-  const config = { projects: { '/Users/test/client': { tracker: { name: 'Docket', command: '~/.config/claudio/work-status/client.sh' }, githubOwners: ['client-org'] } } }
+  const config = { projects: { '/Users/test/client': { tracker: { name: 'Linear', command: '~/.config/claudio/work-status/client.sh' }, githubOwners: ['client-org'] } } }
   const runs: string[][] = []
   on('env.get', ($, e) => ({ value: e.name === 'HOME' ? '/Users/test' : undefined }))
   on('fs.read', ($, e) => ({ value: e.path.endsWith('/board.json') ? JSON.stringify(config) : '' }))
@@ -374,7 +374,7 @@ test('a project on another tracker reads each list through its command', async (
   expect(runs).toContainEqual(['/bin/zsh', '-c', '~/.config/claudio/work-status/client.sh handedOff'])
   // settings from before the rename (board.json) still count; one list failing fails the tracker, named, while the rest still draws
   const ui = await $.ui.mount({ plugin: 'claudio', surface: 'desktop', ...PANE })
-  expect(await ui.find({ type: 'Text', text: 'Docket: curl: (22) 401' })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: 'Linear: curl: (22) 401' })).toBeDefined()
   expect(await ui.find({ key: 'setup' })).toBeUndefined()
   await ui.unmount()
 })

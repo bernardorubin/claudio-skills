@@ -12,13 +12,13 @@ export type BoardSnap = {
   blocked: BoardIssue[]
   handedOff: BoardIssue[]
   prs: BoardPr[]
-  // the tracker the tickets come from ("Jira", "Docket"), null when the project has none, and why it failed
+  // the tracker the tickets come from ("Jira", "Linear"), null when the project has none, and why it failed
   trackerName: string | null
   trackerError: string | null
   githubError: string | null
-  // the project's tracker board (the Jira board, a Docket board), opened by the pane's Open board button
+  // the project's tracker board (the Jira board, a Linear team), opened by the pane's Open board button
   boardUrl: string | null
-  // what the Open button calls it: "Jira Web Board", "Docket board"
+  // what the Open button calls it: "Jira Web Board", "Linear board"
   boardName: string | null
   // the project's Slack workspace (part of its host, like "grid-happyring") and the people it always lists
   slackWorkspace: string | null
