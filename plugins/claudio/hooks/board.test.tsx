@@ -228,7 +228,7 @@ test('the pane lists work in progress, what waits on whom and what is next, and 
   expect((await ui0.find({ key: 'open-board' }))?.props.label).toBe('↗ Open Jira Web Board')
   await ui0.select({ key: 'triage', value: '/vercel-triage' })
   expect(filled).toEqual(['/vercel-triage'])
-  // Handle a message lists the people you messaged lately; a pick hands their name to /handle-slack
+  // Handle a Slack message lists the people you messaged lately; a pick hands their name to /handle-slack
   const picker = await ui0.find({ key: 'handle-who' })
   expect((picker?.props.options as { value: string }[]).map(o => o.value)).toEqual(['', 'Sam Lee', 'Ana', '__someone_else__'])
   await ui0.select({ key: 'review-who', value: 'Ana' })

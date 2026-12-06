@@ -1,6 +1,6 @@
 ---
 name: handle-slack
-description: Use when the user says someone messaged them and wants it handled, like "Maya messaged me, check Slack", "Raj replied, see what he said", or passes a Slack link. Reads what that person sent, works out what it needs, and does it: drafts the reply, files a ticket in the project's tracker (checked against it first) and drafts the reply with its link, or builds the change through shipit and replies once it's up. Also what the /work-status pane's "They replied" button runs for an ask the user sent. Drafts Slack messages, never sends them. Triggers on "<name> messaged me", "check Slack for <name>", "handle <name>'s message", "/handle-slack".
+description: Use when the user says someone messaged them and wants it handled, like "Maya messaged me, check Slack", "Raj replied, see what he said", or passes a Slack link. Reads what that person sent you (in a DM or group DM, a mention anywhere, or a reply in a thread you're in), works out what it needs, and does it: drafts the reply, files a ticket in the project's tracker (checked against it first) and drafts the reply with its link, or builds the change through shipit and replies once it's up. Also what the /work-status pane's "They replied" button runs for an ask the user sent. Drafts Slack messages, never sends them. Triggers on "<name> messaged me", "check Slack for <name>", "handle <name>'s message", "/handle-slack".
 ---
 
 # Handle a Slack message
@@ -17,11 +17,18 @@ line the `/work-status` pane writes for an ask that got a reply:
 ## Step 1: Find the message
 
 - **A link**: read that thread (`slack_read_thread`) or the DM around it (`slack_read_channel`).
-- **A name**: look the person up (`slack_search_users`), then find their latest messages to the
-  user: their DM with the user and threads that mention the user, newest first, from the last 3 days
-  (`slack_search_public_and_private` with `from:<@USER_ID>`, `sort: timestamp`). Read each
-  candidate's thread. If more than one is plausibly "the" message, list them in one line each and
-  ask which.
+- **A name**: look the person up (`slack_search_users`), then search everything they posted in the
+  last 3 days, newest first, in every kind of conversation: DMs, group DMs, public and private
+  channels and their threads (`slack_search_public_and_private` with `from:<@USER_ID>`,
+  `sort: timestamp`). Keep the messages meant for the user:
+  - anything in the user's DM with them, or in a group DM the user is in;
+  - anything that mentions the user (`<@USER_ID>`), in any channel or thread;
+  - a reply in a thread the user has posted in, tagged or not: people often answer without tagging
+    (find those threads the way `slack-triage` does, from the user's own thread messages in the
+    last 7 days, or read each candidate's thread and check).
+
+  Leave out channel posts that do none of these. Read each kept message's thread for context. If
+  more than one is plausibly "the" message, list them in one line each and ask which.
 - **A work-status row**: read the thread at the link and take the replies posted after the user's ask.
 
 Quote back, in one line, what you're handling and from whom, with the permalink.

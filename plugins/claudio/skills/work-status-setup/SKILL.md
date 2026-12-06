@@ -108,7 +108,7 @@ Linear team, a GitHub project) and a short name for it ("Linear board"), or none
 
 ## Step 5: Slack workspace and people
 
-The pane's person pickers (Review & promote, Handle a message) list the people you've messaged
+The pane's person pickers (Review & promote, Handle a Slack message, Assign next to) list the people you've messaged
 lately. To keep another project's people out, set the project's Slack workspace: list the hosts in
 the drafts' links and offer them.
 
