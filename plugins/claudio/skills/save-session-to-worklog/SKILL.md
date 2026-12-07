@@ -120,7 +120,9 @@ Run these in parallel:
    ```
    Use this output verbatim for the day heading. Do NOT calculate the day of week yourself.
 
-5. **If `$ARGUMENTS` contains extra context** (anything that isn't a flag), note it for inclusion.
+5. **Read the newest earlier `Open:` block** for this project: the most recent day before today that has one, in this month's file or, on the first days of a month, the newest file in `archive/`. Check each of its threads against the tracker, GitHub or the live system, not against the conversation. Step 4 carries forward what is still open.
+
+6. **If `$ARGUMENTS` contains extra context** (anything that isn't a flag), note it for inclusion.
 
 ### Step 3: Determine the File
 
@@ -175,6 +177,7 @@ Each entry should be:
 - **Mention people** when collaboration happened
 - **Note blockers**
 - **End the day with an `Open:` block** when work is still open at session end: at most five sub-bullets, each naming the thread, who or what it's blocked on, and the next action (e.g. `- HPY-1234: waiting on Nick to apply the migration; then verify on staging`). It is that day's snapshot for the next session to pick up; live status stays in the tracker, and earlier days' `Open:` blocks are never edited. Omit it when nothing is open.
+- **Carry open threads forward, so none is dropped by forgetting.** Every thread in the newest earlier `Open:` block (Step 2) ends up in exactly one place today: a normal bullet saying it closed, when you verified it is done, or a line in today's `Open:` block ending `(open since <Month D>)`, keeping the first date it was opened. A thread you couldn't check is carried, not dropped. Carried threads come first and count toward the five; if there are more than five, say so in the confirmation instead of cutting one silently. A thread nobody will act on leaves only when the user says to drop it.
 
 #### Grouping Related Work
 
@@ -240,6 +243,7 @@ Tell the user:
 - How many items were logged
 - A quick preview of the bullets added
 - Whether the vault was committed + pushed (from Step 5.7)
+- Which earlier `Open:` threads closed and which were carried forward (and since when)
 
 Keep it brief.
 
@@ -269,5 +273,6 @@ Keep it brief.
 - **Multiple sessions in one day**: Append new bullets under the existing day heading. Check for duplicates.
 - **Session with no real work**: Don't force entries. Tell the user nothing to log.
 - **Work spanning midnight**: Use the date when the session started.
-- **First day of a new month**: Create a fresh file.
+- **First day of a new month**: Create a fresh file. Its `Open:` block still carries last month's open threads (read them from the newest file in `archive/`).
+- **Nothing to log, but threads are open**: still write today's heading with just the carried `Open:` block, so the newest day is always the current list.
 - **Cross-project work**: Only log work for the detected project. Mention the user may want to run `/save-session --project <other>` separately.

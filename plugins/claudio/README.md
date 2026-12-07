@@ -143,7 +143,7 @@ Breaks down a PRD, spec, or feature document into a Jira epic with well-structur
 ```
 
 ### `/save-session-to-worklog`
-Logs the current session's work into a monthly worklog file. **Vault-aware**: if the current project is registered in `~/.config/claudio/vaults.json` (via `/vault-init` or the `vault-keeper` skill), the worklog lands in `{vault}/raw/work-logs/<user-slug>/`. Otherwise falls back to `~/Desktop/`. Each day ends with an `Open:` block of threads still open, which `/standup` reads for Today and Blockers. For standups and invoicing — not git history. Auto-detects the project; multiple repos belonging to the same project share one file.
+Logs the current session's work into a monthly worklog file. **Vault-aware**: if the current project is registered in `~/.config/claudio/vaults.json` (via `/vault-init` or the `vault-keeper` skill), the worklog lands in `{vault}/raw/work-logs/<user-slug>/`. Otherwise falls back to `~/Desktop/`. Each day ends with an `Open:` block of threads still open, which `/standup` reads for Today and Blockers; a thread is carried into the next day's block, marked with the date it opened, until it is checked and closed, so loose ends don't get lost when a session ends. For standups and invoicing — not git history. Auto-detects the project; multiple repos belonging to the same project share one file.
 
 ```
 /save-session-to-worklog                       # Auto-detect project
