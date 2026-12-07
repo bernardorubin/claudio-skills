@@ -1,6 +1,6 @@
 # claudio
 
-A Claude Code toolkit — **39 skills, no prefix to type**. Shipping pipelines (new app / ticket / release), code reviews (PR / local / full-repo audit), git workflow, Claude meta tasks, external integrations, and per-project knowledge vaults.
+A Claude Code toolkit — **40 skills, no prefix to type**. Shipping pipelines (new app / ticket / release), code reviews (PR / local / full-repo audit), git workflow, Claude meta tasks, external integrations, and per-project knowledge vaults.
 
 > **Heads up**: examples throughout use placeholder names — `acme`/`beacon` projects, `acme`/`work` Jira instances, `ACME-####` ticket prefixes. They're illustrative; the plugin works for any project. Two spots hold config you replace with your own: the **Project Map** in `/save-session-to-worklog` and the vault registry under `~/.config/claudio/vaults.json`.
 
@@ -46,6 +46,9 @@ Gives a teammate their next work. Say "assign Sam his next tickets" (or pick Sam
 
 ### `/handle-slack`
 One message, handled end to end. Say "Maya messaged me, check Slack" (or pass a link) and it finds what she sent you, in a DM or group DM, a mention in any channel, or a reply in a thread you're in even when she didn't tag you, then reads it, checks the code, the project's tracker and the vault, and does what it needs: drafts a reply, files a ticket (checked against the tracker first) and replies with its link, builds the change through `/shipit` and replies when it's up, or hands a prod problem to `/investigate`. When it isn't obvious which, it asks once. The [`/work-status`](#work-status) pane's **Handle a Slack message** picker starts it for a person, and its **They replied** button for an ask you sent, which it then clears. Uses the tracker the repo's `CLAUDE.md` names (Jira through `jira-cli` when it names none). Needs the Slack MCP. Drafts only, never sends.
+
+### `/console-assist`
+For changes made in a web console (DNS, a domain registrar, a cloud, auth, payments, a store admin) where you only want to sign in and press the last button. It looks up how your team signs in to that console first (the repo's `CLAUDE.md`, then the vault), opens it and waits for you, checks the usage and dependents of anything before staging a delete, revoke or uninstall (live usage means it asks instead), fills everything in up to the final button, then verifies the change from outside the page (reload, `dig`, `curl`) and comments on the ticket. Never types credentials, never presses an irreversible button without your word. Auto-triggers on "open the browser and fill things in for me so I can just confirm".
 
 ### `/work-status-setup`
 Sets up the [`/work-status`](#work-status) pane for the project you're in, one question at a time (answer "1a"): whose PRs to show (offering the owners in the folder's git remotes), which tracker the tickets come from, which board the Open button opens, and which Slack workspace and people the pickers list. Jira needs only your `jira-curl` instance. Any other tracker (Linear, Asana, GitHub Issues, an in-house one) gets a small script, written from the tracker's API or CLI as the project's docs describe it and run on all four lists before it's saved; it reads its credentials from your keychain or the tool's login and only ever reads. Writes just that project's entry in `~/.config/claudio/work-status.json` and its script in `~/.config/claudio/work-status/`. The pane's **Set up this project** button runs it, the first `/work-status` in a project with no settings starts it on its own, and so does "set up work status here".
