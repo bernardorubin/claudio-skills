@@ -152,8 +152,8 @@ export const toPlain = (md: string) => {
 
 // write-slack-message may open a draft with where to post it, who to tag and what to attach:
 //   ---
-//   post_in: [#hpy-api thread on PR 2886](https://x.slack.com/archives/C1/p1760467200123456)
-//   tag: [Nick Conn](https://x.slack.com/team/U081C53KT0T)
+//   post_in: [#api thread on PR 2886](https://x.slack.com/archives/C1/p1760467200123456)
+//   tag: [Sam Park](https://x.slack.com/team/U0456)
 //   attach: ~/Desktop/HPY-1-screenshots/1-fixed.png, ~/Desktop/HPY-1-screenshots/2-after.png
 //   ---
 // `where` is the post_in and tag lines as Markdown for the pane and the phone page;

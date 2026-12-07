@@ -167,7 +167,7 @@ settings; don't try them.
 3. One person and no channel: a DM to them.
 4. A channel named: find it with `slack_search_channels`.
 
-Still not sure, ask in one line ("DM Nick, or reply in the #hpy-api thread?").
+Still not sure, ask in one line ("DM Sam, or reply in the #api thread?").
 
 **Link it, so one click opens it in Slack.** Use the permalinks the read tools
 return:
@@ -177,6 +177,16 @@ return:
 - Channel: the `Permalink` from `slack_search_channels`.
 - DM: the person's `Permalink` from `slack_search_users`. It opens their profile,
   where Message is one click.
+
+**Copy the link, never build it.** Every Slack URL in a draft is a permalink a read
+tool returned in this session, or one the user pasted. Never write one from an
+example in this file, from memory, or by putting an ID after a host you assume: a
+workspace's real host is often not `<name>.slack.com` (an Enterprise Grid one is
+`<name>.enterprise.slack.com`). If the tool's answer has no permalink, ask it again
+in its detailed format. A wrong host still opens nothing, and it files the ask under
+the wrong workspace, so `/work-status` never shows it on the Blocked tab. When the
+project has a `slackWorkspace` in `~/.config/claudio/work-status.json`, check the
+link's host starts with it before saving.
 
 **Every `@person` resolves to one real person.** Look each one up with
 `slack_search_users`. Several match: keep the one who is in the destination
@@ -190,8 +200,8 @@ and pick that person.
 
 ```
 ---
-post_in: [#hpy-api thread on PR 2886](https://happyring.slack.com/archives/C0123/p1760467200123456)
-tag: [Nick Conn](https://happyring.slack.com/team/U081C53KT0T), [Grace Lee](https://happyring.slack.com/team/U0789)
+post_in: [#api thread on PR 2886](https://acme.slack.com/archives/C0123/p1760467200123456)
+tag: [Sam Park](https://acme.slack.com/team/U0456), [Grace Lee](https://acme.slack.com/team/U0789)
 ---
 ```
 
@@ -241,8 +251,8 @@ line names each file and what it shows.
    it's saved, give the path, stop. Pasting it inline makes the user read the
    same message twice. With the Slack MCP, the report line also says where to
    post it and who to tag, both linked: "Saved nick-1014-1530.md. Reply in the
-   [#hpy-api thread on PR 2886](https://…/p1760467200123456); tag
-   [Nick Conn](https://…/team/U081C53KT0T)."
+   [#api thread on PR 2886](https://…/p1760467200123456); tag
+   [Sam Park](https://…/team/U0456)."
 5. **Start nothing.** In folder mode this plugin's `/slack-drafts` pane
    sees the save and opens on its own, and the optional `slack-drafts-mobile`
    plugin sends the draft to the phone page. Mention `/slack-drafts` once in the
