@@ -176,7 +176,7 @@ Each entry should be:
 - **Include PR references** when relevant
 - **Mention people** when collaboration happened
 - **Note blockers**
-- **End the day with an `Open:` block** when work is still open at session end: at most five sub-bullets, each naming the thread, who or what it's blocked on, and the next action (e.g. `- HPY-1234: waiting on Nick to apply the migration; then verify on staging`). It is that day's snapshot for the next session to pick up; live status stays in the tracker, and earlier days' `Open:` blocks are never edited. Omit it when nothing is open.
+- **End the day with an `Open:` block** when work is still open at session end: at most five sub-bullets, each naming the thread, who or what it's blocked on, and the next action (e.g. `- ACME-1234: waiting on Priya to apply the migration; then verify on staging`). It is that day's snapshot for the next session to pick up; live status stays in the tracker, and earlier days' `Open:` blocks are never edited. Omit it when nothing is open.
 - **Carry open threads forward, so none is dropped by forgetting.** Every thread in the newest earlier `Open:` block (Step 2) ends up in exactly one place today: a normal bullet saying it closed, when you verified it is done, or a line in today's `Open:` block ending `(open since <Month D>)`, keeping the first date it was opened. A thread you couldn't check is carried, not dropped. Carried threads come first and count toward the five; if there are more than five, say so in the confirmation instead of cutting one silently. A thread nobody will act on leaves only when the user says to drop it.
 
 #### Grouping Related Work
