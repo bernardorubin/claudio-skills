@@ -3,8 +3,10 @@ name: standup
 description: >-
   Use when the user wants their daily standup drafted. Triggers on "write my standup",
   "standup update", "what did I do yesterday for standup", "daily standup", "standup
-  notes". Reads the last working day from the worklog (never memory) and writes a
-  short standup PDF to the Desktop. To log work into the worklog, use save-session-to-
+  notes", and for a range, "summary since last Tuesday for my standup", "what have we
+  done this week". Reads the last working day (or every day since a date) from the
+  worklog (never memory) and writes short standup notes to the Desktop, as a PDF or,
+  with --md or when asked for markdown, an .md file. To log work into the worklog, use save-session-to-
   worklog.
 ---
 
@@ -18,6 +20,14 @@ standup content from memory, chat scrollback, or half-remembered ticket numbers.
 it isn't in the worklog, it doesn't go in the standup (or you ask).
 
 Find the worklog, read the relevant day, optionally check Jira, write the PDF.
+
+## Arguments
+
+- **A range**: "since last Tuesday", "since Dec 1", "this week", `--since <date>`. Covers
+  every logged day from that date through today instead of the last working day. Resolve
+  relative days from `date`, never by guessing (a weekday named for "since" is its most
+  recent past occurrence, so "since last Tuesday" on a Tuesday is seven days ago).
+- `--md`, or the user asking for markdown: write `.md` instead of the PDF (Step 5).
 
 ## Step 1 — Find the worklog (same source as the worklog skill)
 
@@ -52,6 +62,12 @@ Find that day's heading in the worklog and pull its bullets verbatim-in-substanc
 grounded in what you actually logged. Leave out the day's `Open:` block here: those
 threads aren't done, and Step 4 uses them.
 
+**Range mode**: read every day heading from the start date through today, across the
+month boundary into `archive/` when needed. Group the bullets by initiative (an epic, a
+retirement, a dashboard, a teammate's reviews), not by day, and fold a thread that
+moved across several days into one line saying where it ended. Take "Waiting on others"
+from the newest `Open:` block.
+
 If the last working day has no entry, don't paper over it — surface that and ask
 what to include, or use the most recent logged day and say which day it's from.
 
@@ -74,7 +90,11 @@ current state. Look up ticket status, don't restate the whole ticket.
 
 ## Step 5 — Write the PDF
 
-Keep it tight: **one line per bullet, 3-6 bullets total**, and no bullet longer than
+Range mode is longer: one bullet per initiative (8 to 12), sub-bullets only where a
+line would run past about 90 characters, and a last "Waiting on others" bullet. Its
+heading is `Standup, <start> to <today>`.
+
+Daily mode: keep it tight: **one line per bullet, 3-6 bullets total**, and no bullet longer than
 about 90 characters (it's speaking notes, not a status report). Ticket key + what
 moved, no filler, no preamble. Plain text — no markdown syntax, it renders literally.
 
@@ -101,11 +121,16 @@ OUT=~/Desktop/standup-$(date +%F).pdf
 cupsfilter /tmp/standup.txt > "$OUT" 2>/dev/null && echo "$OUT"
 ```
 
-Then print the notes in chat too, so the user can read them without opening the PDF.
+With `--md` (or when the user asked for markdown), write the same notes as markdown to
+`~/Desktop/standup-$(date +%F).md` instead (markdown is fine there: bold initiative
+names, nested bullets), and skip the PDF.
+
+Then print the notes in chat too, so the user can read them without opening the file.
+If the user asks to update them later in the day, edit that same file in place.
 
 ## What "done" looks like
 
-`~/Desktop/standup-YYYY-MM-DD.pdf` exists with 3-6 concise bullets, "Yesterday"
+`~/Desktop/standup-YYYY-MM-DD.pdf` (or `.md`) exists with 3-6 concise bullets (8 to 12 grouped by initiative in range mode), "Yesterday"
 sourced from the actual worklog (not memory), "Today" either pulled from live ticket
 status or confirmed with the user, and blockers honest. If the worklog had nothing
 for the last working day, that's surfaced rather than filled in with a guess.
