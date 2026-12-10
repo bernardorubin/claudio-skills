@@ -223,10 +223,18 @@ line names each file and what it shows.
      `<dir>/<recipient>-<MMDD-HHMM>.md`. Drafts accumulate, so rewriting a
      message never destroys the version it replaces.
 
+     **Never reuse a name.** Two drafts to one person in the same minute (a
+     redraft, or replies for two threads) would share a name, and the second
+     save would overwrite the first. Check `test -e` first and, if the name is
+     taken, in the folder or its `sent/`, use the next minute that's free.
+     Keep the `MMDD-HHMM` shape: the pane and the phone page read the time
+     from it.
+
      **Then clear what it supersedes.** If this draft replaces an earlier one to
      the same recipient in the folder (a redraft, or a new message that covers
      everything the old one said), move the old file to `~/.Trash/` after
-     saving, as the pane's trash icon does. Keep drafts on another topic. Name each removal in the report line: "Saved
+     saving, as the pane's trash icon does. Never move the file you just
+     saved: compare the two paths first. Keep drafts on another topic. Name each removal in the report line: "Saved
      grace-1008-2353.md, removed grace-1008-2155.md (superseded)".
    - Neither → save to `~/Desktop/slack-message-for-<recipient>.md`, overwriting
      any previous draft for that person. This is the default and needs no setup.
