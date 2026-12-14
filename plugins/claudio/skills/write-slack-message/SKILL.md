@@ -196,7 +196,9 @@ report line names each person to tag, linked to their profile, and they retype `
 and pick that person.
 
 **In folder mode, put both at the top of the draft file too**, so the
-`/slack-drafts` pane and the phone page show them above the message:
+`/slack-drafts` pane and the phone page show them above the message. The
+`post_in` link also files the draft under its Slack workspace: the pane in a
+project shows that workspace's drafts, and the phone page has a tab per workspace.
 
 ```
 ---

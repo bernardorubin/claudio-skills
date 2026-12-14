@@ -99,6 +99,44 @@ test('drops a draft deleted from another session on the next poll', async ($, on
   await after.unmount()
 })
 
+test("shows the project's Slack workspace and drafts with none; other workspaces wait behind a button", async ($, on) => {
+  const head = (host: string) => `---\npost_in: [#eng](https://${host}/archives/C1/p1)\n---\n`
+  const files: Record<string, string> = {
+    'nick-1214-1000.md': `${head('acme-grid.enterprise.slack.com')}Merged it.`,
+    'brandt-1214-0900.md': `${head('other-co.slack.com')}Release is out.`,
+    'sam-1214-0800.md': 'No link in this one.',
+  }
+  const CONFIG = JSON.stringify({ projects: { '/Users/test/apps/acme': { slackWorkspace: 'acme-grid' } } })
+  on('env.get', ($, e) => ({ value: e.name === 'HOME' ? '/Users/test' : undefined }))
+  on('fs.list', ($, e) => ({
+    value: e.path === DIR ? Object.keys(files).map((name, i) => ({ name, kind: 'file' as const, size: 1, mtimeMs: 10 - i, isLink: false })) : [],
+  }))
+  on('fs.read', ($, e) => (e.path.endsWith('/work-status.json') ? { value: CONFIG } : e.path.startsWith(`${DIR}/`) ? { value: files[e.path.slice(DIR.length + 1)] ?? '' } : { deny: 'ENOENT' }))
+  on('ui.open', () => ({ value: { isPlaced: true as const } }))
+  on('command.register', ($, e) => ({ value: { command: e.name } }))
+  on('session.start', () => ({ cwd: '/Users/test/apps/acme/web' }))
+  on('session.cwd', () => ({ value: '/Users/test/apps/acme/web' }))
+  on('ui.render', ($, e) => {
+    const { Box } = $.ui.resolve(e)
+    return <Box key="engine" />
+  })
+
+  await $.session.start({ cwd: '/Users/test/apps/acme/web', surface: 'desktop', isInteractive: true })
+  expect((await $.command.run({ command: 'slack-drafts', args: '', origin: { kind: 'composer' }, presentation: { isFullscreen: false, columns: 80 } })).text).toBe('2 drafts in the pane; 1 more for other Slack workspaces')
+
+  const ui = await $.ui.mount({ plugin: 'claudio', surface: 'desktop', ...PANE })
+  expect(await ui.find({ key: 'copy-nick-1214-1000.md' })).toBeDefined()
+  expect(await ui.find({ key: 'copy-sam-1214-0800.md' })).toBeDefined()
+  expect(await ui.find({ key: 'copy-brandt-1214-0900.md' })).toBeUndefined()
+  await ui.press({ key: 'other-workspaces' })
+  await ui.unmount()
+
+  const all = await $.ui.mount({ plugin: 'claudio', surface: 'desktop', ...PANE })
+  expect(await all.find({ key: 'copy-brandt-1214-0900.md' })).toBeDefined()
+  expect(await all.find({ type: 'Text', text: 'other-co' })).toBeDefined()
+  await all.unmount()
+})
+
 test('Sent moves the draft into sent/ and stamps it; the trash icon moves it to the Trash', async ($, on) => {
   const NAME = 'dmytro-1008-1320.md'
   const runs: string[][] = []

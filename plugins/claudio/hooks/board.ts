@@ -187,6 +187,22 @@ export const workspaceOf = (md: string) => {
 // acme-grid.enterprise.slack.com, or the setting `acme-grid`), and "unsorted" when nothing says
 // which workspace (a draft with no Slack link, a project that names none).
 export const workspaceKey = (host: string | null | undefined) => (host ?? '').split('.')[0]?.toLowerCase() || 'unsorted'
+// The drafts a project's pane shows: its Slack workspace's and those that name none (no Slack link).
+// Other workspaces' drafts wait in `others` until asked for. A project that names no workspace
+// (`unsorted`) sees every draft.
+export const draftsInScope = <D extends { text: string }>(list: readonly D[], scope: string) => {
+  const mine = (d: D) => scope === 'unsorted' || [scope, 'unsorted'].includes(workspaceKey(workspaceOf(d.text)))
+  return { shown: list.filter(mine), others: list.filter(d => !mine(d)) }
+}
+// Drafts by workspace key, in the order each group's newest draft appears.
+export const byWorkspace = <D extends { text: string }>(list: readonly D[]): [string, D[]][] => {
+  const groups = new Map<string, D[]>()
+  for (const d of list) {
+    const key = workspaceKey(workspaceOf(d.text))
+    groups.set(key, [...(groups.get(key) ?? []), d])
+  }
+  return [...groups.entries()]
+}
 export const hostOf = (url: string) => (/^https:\/\/([^/]*slack\.com)\//.exec(url)?.[1] ?? undefined)
 
 // Who the pane's person pickers offer, newest first: people from your drafts in this project's
