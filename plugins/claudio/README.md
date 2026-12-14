@@ -464,6 +464,7 @@ A source that fails shows its error, in red, in every tab it feeds, and the rest
 
 A pane for the drafts `/write-slack-message` saves to `~/Desktop/slack-drafts/`. For the same drafts on your iPhone, with Slack formatting intact, install the optional [`slack-drafts-mobile`](../slack-drafts-mobile/README.md) plugin: it syncs this folder to a small page on your own Vercel account.
 
+- The pane shows the drafts for the open project's Slack workspace (the `slackWorkspace` its `/work-status` settings name), read from each draft's `post_in` or `tag` link, plus drafts that name no workspace. A button shows the other workspaces' drafts, under a heading each. A project that names no workspace sees every draft, grouped by workspace once there is more than one. The files stay in the one folder.
 - `/slack-drafts` opens the pane: one card per draft, newest first, rendered as Markdown with each `@name` in purple (a typed @ pastes as plain text, so those are the ones to re-tag in Slack), with where to post it and who to tag (linked) above the message when the skill found them.
 - A draft whose header lists `attach:` files (screenshots, recordings) shows a 📎 button per file that selects it in Finder, ready to drag into the Slack message.
 - Saving a draft opens the pane on its own, and a save or delete in any session shows in every open pane within a few seconds.

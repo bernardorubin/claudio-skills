@@ -55,6 +55,10 @@
   h1 { font: 900 1.625rem/1.15 var(--body); margin: 0; text-wrap: balance; }
   .lede { margin: 0; color: var(--muted); font-size: 0.9375rem; }
   .list { display: grid; gap: 14px; }
+  /* one tab per Slack workspace, shown once the drafts span more than one */
+  .tabs { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; margin-bottom: -6px; }
+  .tabs button { min-height: 44px; padding: 0 14px; font-size: 0.875rem; border-color: var(--rule); color: var(--muted); flex: none; }
+  .tabs button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
 
   .draft { background: var(--surface); border: 1px solid var(--rule); border-radius: 12px; padding: 14px;
     display: grid; grid-template-columns: 36px minmax(0, 1fr); column-gap: 10px; row-gap: 14px; }
@@ -128,6 +132,7 @@
     <div class="who-row"><h1>Slack Drafts</h1><button type="button" class="quiet" id="signout" hidden>Sign out</button></div>
     <p class="lede" id="lede">Drafts from <code class="inline">/write-slack-message</code>, ready to paste into Slack with links and code intact.</p>
   </header>
+  <nav class="tabs" id="tabs" aria-label="Slack workspaces" hidden></nav>
   <div class="list" id="list">
     <div class="empty" id="empty">
       <strong>Loading your drafts…</strong>
@@ -140,6 +145,9 @@
 <script>
   const list = document.getElementById('list');
   const lede = document.getElementById('lede');
+  const tabs = document.getElementById('tabs');
+  const WORKSPACE_KEY = 'slackDraftsWorkspace';
+  let workspace = localStorage.getItem(WORKSPACE_KEY) || ''; // the tab picked last; '' is every workspace
   const { toHtml, labelOf, splitDraft, MENTION } = window.SlackHtml;
   let drafts = []; // newest version of each draft name, newest first
   let drawn = null; // the drafts the list last drew, so a snapshot that changes none leaves the cards (and their Copied state) alone
@@ -221,15 +229,52 @@
     }
   };
 
+  // The Slack workspace a draft is for: the first part of the host in its header's post_in link, else
+  // its tag link; '' when neither has one. Mirrors workspaceOf + workspaceKey in claudio's
+  // hooks/board.ts, which the Mac's pane uses, so a draft lands under the same workspace on both.
+  const workspaceOf = md => {
+    const head = /^---\r?\n([\s\S]*?)\r?\n---/.exec(md);
+    const field = key => (head && new RegExp('^' + key + ':(.*)$', 'm').exec(head[1]) || ['', ''])[1];
+    const link = /\(https:\/\/([^)\s/]*slack\.com)[^)\s]*\)/.exec(field('post_in') + ' ' + field('tag'));
+    return link ? link[1].split('.')[0].toLowerCase() : '';
+  };
+
+  // A tab per workspace, plus All. A draft that names no workspace shows under every tab. The tabs are
+  // rebuilt only when the workspaces or the pick change, so a refresh never takes focus off one.
+  let tabsDrawn = null;
+  const drawTabs = () => {
+    const keys = [...new Set(drafts.map(d => workspaceOf(d.md)).filter(Boolean))];
+    if (!keys.includes(workspace)) workspace = '';
+    const state = keys.join('|') + '#' + workspace;
+    if (state === tabsDrawn) return;
+    tabsDrawn = state;
+    tabs.hidden = keys.length < 2;
+    tabs.innerHTML = '';
+    if (tabs.hidden) return;
+    for (const key of ['', ...keys]) {
+      const b = document.createElement('button'); b.type = 'button';
+      b.textContent = key || 'All';
+      b.setAttribute('aria-pressed', String(key === workspace));
+      b.addEventListener('click', () => {
+        workspace = key;
+        localStorage.setItem(WORKSPACE_KEY, key);
+        render();
+      });
+      tabs.append(b);
+    }
+  };
+
   const render = () => {
+    drawTabs();
     if (drafts.length === 0) {
       lede.textContent = 'Drafts from Claude, ready to paste into Slack with links and code intact.';
       showEmpty('No drafts yet', 'Ask Claude for a Slack message on the Mac and it shows up here.');
       return;
     }
-    lede.textContent = drafts.length + (drafts.length === 1 ? ' draft' : ' drafts') + ', newest first. Copy one, paste it into Slack, then tap Sent.';
+    const shown = workspace === '' ? drafts : drafts.filter(d => [workspace, ''].includes(workspaceOf(d.md)));
+    lede.textContent = shown.length + (shown.length === 1 ? ' draft' : ' drafts') + (workspace ? ' for ' + workspace : '') + ', newest first. Copy one, paste it into Slack, then tap Sent.';
     list.innerHTML = '';
-    for (const d of drafts) {
+    for (const d of shown) {
       const { who, when } = labelOf(d.name);
       const card = document.createElement('article');
       card.className = 'draft';

@@ -2,7 +2,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, SessionContextUsage, SessionRateLimit } from 'claude-code'
 
 import type { BoardIssue, BoardPr, BoardSnap, Draft, Flash, RecentPerson, UsageSnap, WaitingRow } from '../types'
-import { JIRA_FIELDS, JQL, STALE_MS, TRACKER_LISTS, hostOf, mcpText, workspaceKey, parseTrackerList, prLabel, ageOf, groupWaiting, mergePeople, ownersFromRemotes, reasonSummary, parseIssues, parsePrs, peopleOf, pickerPeople, projectFor, repliedPrompt, waitingRowFromDraft, workspaceOf } from './board'
+import { JIRA_FIELDS, JQL, STALE_MS, TRACKER_LISTS, hostOf, mcpText, workspaceKey, parseTrackerList, prLabel, ageOf, groupWaiting, mergePeople, ownersFromRemotes, reasonSummary, parseIssues, parsePrs, peopleOf, pickerPeople, projectFor, repliedPrompt, waitingRowFromDraft, workspaceOf, draftsInScope, byWorkspace } from './board'
 import type { BoardJiraMcp, BoardProject, BoardTracker, WaitingItem } from './board'
 import { MENTION, clipboardScript, labelOf, mentionBlocks, splitDraft } from './slack-html'
 import { captionOf, lookOf, mascotOf, mascotPx, mascotSvg, moodOf, petColor, petFrame, signatureOf } from './pet'
@@ -18,6 +18,10 @@ import { BAR_PX, GREEN, ROW_PX, bar, svgBar, timeLeft, tokens, tone } from './us
 
 const PANE = 'slack-drafts'
 const drafts = atom({ plugin: 'claudio', key: 'drafts' } as const, [])
+// The open project's Slack workspace key (`unsorted` when it names none), so the pane shows that
+// workspace's drafts; `allDrafts` adds every other workspace's.
+const draftScope = atom({ plugin: 'claudio', key: 'draftScope' } as const, 'unsorted')
+const allDrafts = atom({ plugin: 'claudio', key: 'allDrafts' } as const, false)
 
 const home = async ($: EngineInterface) => (await $.env.get('HOME')) ?? ''
 const dirOf = async ($: EngineInterface) =>
@@ -32,6 +36,8 @@ const refresh = async ($: EngineInterface) => {
   const mds = entries.filter(f => f.kind === 'file' && f.name.endsWith('.md')).sort((a, b) => b.mtimeMs - a.mtimeMs)
   const held = await read($, drafts)
   if (signature(mds) === signature(held)) return held
+  const scope = await draftScopeOf($)
+  if (scope !== null && (await read($, draftScope)) !== scope) await update($, draftScope, () => scope)
   // a draft moved between the listing and the read (another session, the phone mod) drops out until the next poll
   const found = await Promise.all(
     mds.map(async f => {
@@ -272,6 +278,19 @@ const readSeen = async ($: EngineInterface): Promise<string[]> => {
   return f !== null && Array.isArray(f.seen) ? f.seen.filter((n): n is string => typeof n === 'string') : []
 }
 const writeSeen = async ($: EngineInterface, seen: string[]) => $.fs.write(`${await slackDir($)}/seen.json`, `${JSON.stringify({ seen }, null, 2)}\n`)
+
+// The drafts pane's scope, read again whenever the drafts folder moves: the open project's workspace
+// key, `unsorted` when it names none or there is no work-status.json, and null when the file doesn't
+// parse right now (mid-write), so the pane keeps its last scope instead of showing every workspace.
+const draftScopeOf = async ($: EngineInterface) => {
+  const raw = await $.fs.read(`${await configDir($)}/work-status.json`).catch(() => '')
+  if (raw.trim() === '') return 'unsorted'
+  try {
+    return workspaceKey(projectFor(JSON.parse(raw) as Parameters<typeof projectFor>[0], await $.session.cwd())?.slackWorkspace ?? null)
+  } catch {
+    return null
+  }
+}
 
 // The open project's asks file: its Slack workspace's, or unsorted.json for a project that names none.
 const projectAsksKey = async ($: EngineInterface) => {
@@ -607,10 +626,11 @@ export const register: Register = (on, options) => {
   })
 
   on('command.run', { command: 'slack-drafts' }, async $ => {
-    const list = await refresh($)
+    const { shown, others } = draftsInScope(await refresh($), await read($, draftScope))
     const placed = await open($, true)
-    const count = `${list.length} draft${list.length === 1 ? '' : 's'}`
-    return { text: placed.isPlaced ? `${count} in the pane` : `${count} in ~/Desktop/slack-drafts; the pane isn't shown here: ${placed.reason}` }
+    const count = `${shown.length} draft${shown.length === 1 ? '' : 's'}`
+    const more = others.length > 0 ? `; ${others.length} more for other Slack workspaces` : ''
+    return { text: placed.isPlaced ? `${count} in the pane${more}` : `${count} in ~/Desktop/slack-drafts${more}; the pane isn't shown here: ${placed.reason}` }
   }).catch(() => ({ text: 'The drafts pane could not be opened from this session.' })) // never leave the command unanswered
 
   // The one unmatched tool.call hook the engine allows, for both mods. The pet:
@@ -647,7 +667,12 @@ export const register: Register = (on, options) => {
     }
     if (!isDraft) return ran
     const list = await refresh($)
-    if ((list[0]?.mtimeMs ?? 0) > newest) void open($, false)
+    const fresh = list[0]
+    if (fresh !== undefined && fresh.mtimeMs > newest) {
+      // a draft this session wrote for another workspace still shows, with the rest of the others
+      if (draftsInScope([fresh], await read($, draftScope)).others.length > 0) await update($, allDrafts, () => true)
+      void open($, false)
+    }
     return ran
   }).catch(($, e, next) => next(e)) // never block a tool call; next replays its result
 
@@ -675,6 +700,8 @@ export const register: Register = (on, options) => {
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
     const { Box, Text, Button, Link, Markdown } = $.ui.resolve(e)
     const list = await read($, drafts)
+    const scope = await read($, draftScope)
+    const showAll = await read($, allDrafts)
 
     if (list.length === 0) {
       return <Text dimColor>No drafts yet. /write-slack-message saves them to ~/Desktop/slack-drafts.</Text>
@@ -682,56 +709,78 @@ export const register: Register = (on, options) => {
 
     // ponytail: three rows per draft (who and when, the message, the actions) so a
     // narrow pane never squeezes the date into a column beside the buttons
+    const card = (d: Draft) => {
+      const { who, when } = labelOf(d.name)
+      const { body, where, attachments } = splitDraft(d.text)
+      return (
+        <Box key={`draft-${d.name}`} flexDirection="column" borderStyle="round" borderDimColor paddingX={1} gap={1}>
+          <Box gap={2}>
+            <Text bold wrap="truncate-end">{who}</Text>
+            {when !== '' && <Text dimColor wrap="truncate-end">{when}</Text>}
+          </Box>
+          {where !== '' && <Markdown key={`where-${d.name}`} text={where} dimColor />}
+          {attachments.length > 0 && (
+            <Box gap={1} flexWrap="wrap">
+              {attachments.map(p => (
+                <Button key={`attach-${d.name}-${p}`} label={`\u{1F4CE} ${p.split('/').pop()}`} onPress={() => revealAttachment($, p)} />
+              ))}
+            </Box>
+          )}
+          <Box flexDirection="column" gap={1}>
+            {mentionBlocks(body).map(b =>
+              'md' in b ? (
+                <Markdown text={b.md} />
+              ) : (
+                <Text>
+                  {b.prefix}
+                  {b.runs.map(r =>
+                    r.kind === 'mention' ? (
+                      <Text color="merged">{r.text}</Text>
+                    ) : r.kind === 'code' ? (
+                      <Text mono>{r.text}</Text>
+                    ) : r.kind === 'link' ? (
+                      <Link href={r.href ?? ''} label={r.text} />
+                    ) : (
+                      r.text
+                    ),
+                  )}
+                </Text>
+              ),
+            )}
+          </Box>
+          <Box gap={1} flexWrap="wrap">
+            <Button key={`copy-${d.name}`} label="Copy for Slack" variant="primary" onPress={() => copyForSlack($, d)} />
+            <Button key={`sent-${d.name}`} label="Sent" onPress={() => markSent($, d)} />
+            {/* ponytail: a one-glyph label is the icon; Button has no icon prop */}
+            <Button key={`del-${d.name}`} label={'\u{1F5D1}'} plain dimColor onPress={() => trash($, d)} />
+          </Box>
+        </Box>
+      )
+    }
+    const named = (key: string) => (key === 'unsorted' ? 'No Slack workspace' : key)
+    const { shown, others } = draftsInScope(list, scope)
+    // A project that names a workspace sees its own drafts; one that names none sees every draft,
+    // under a heading per workspace once there is more than one.
+    const groups: [string | null, Draft[]][] = scope === 'unsorted' ? byWorkspace(list) : [[null, shown], ...(showAll ? byWorkspace(others) : [])]
+    const headed = scope !== 'unsorted' || groups.length > 1
     return (
       <Box flexDirection="column" gap={1}>
-        {list.map((d, i) => {
-          const { who, when } = labelOf(d.name)
-          const { body, where, attachments } = splitDraft(d.text)
-          return (
-            <Box key={`draft-${i}`} flexDirection="column" borderStyle="round" borderDimColor paddingX={1} gap={1}>
-              <Box gap={2}>
-                <Text bold wrap="truncate-end">{who}</Text>
-                {when !== '' && <Text dimColor wrap="truncate-end">{when}</Text>}
-              </Box>
-              {where !== '' && <Markdown key={`where-${d.name}`} text={where} dimColor />}
-              {attachments.length > 0 && (
-                <Box gap={1} flexWrap="wrap">
-                  {attachments.map(p => (
-                    <Button key={`attach-${d.name}-${p}`} label={`\u{1F4CE} ${p.split('/').pop()}`} onPress={() => revealAttachment($, p)} />
-                  ))}
-                </Box>
-              )}
-              <Box flexDirection="column" gap={1}>
-                {mentionBlocks(body).map(b =>
-                  'md' in b ? (
-                    <Markdown text={b.md} />
-                  ) : (
-                    <Text>
-                      {b.prefix}
-                      {b.runs.map(r =>
-                        r.kind === 'mention' ? (
-                          <Text color="merged">{r.text}</Text>
-                        ) : r.kind === 'code' ? (
-                          <Text mono>{r.text}</Text>
-                        ) : r.kind === 'link' ? (
-                          <Link href={r.href ?? ''} label={r.text} />
-                        ) : (
-                          r.text
-                        ),
-                      )}
-                    </Text>
-                  ),
-                )}
-              </Box>
-              <Box gap={1} flexWrap="wrap">
-                <Button key={`copy-${d.name}`} label="Copy for Slack" variant="primary" onPress={() => copyForSlack($, d)} />
-                <Button key={`sent-${d.name}`} label="Sent" onPress={() => markSent($, d)} />
-                {/* ponytail: a one-glyph label is the icon; Button has no icon prop */}
-                <Button key={`del-${d.name}`} label={'\u{1F5D1}'} plain dimColor onPress={() => trash($, d)} />
-              </Box>
-            </Box>
-          )
-        })}
+        {scope !== 'unsorted' && shown.length === 0 && <Text dimColor>{`No drafts for ${scope}.`}</Text>}
+        {groups.map(([key, ds]) => (
+          <Box key={`group-${key ?? scope}`} flexDirection="column" gap={1}>
+            {headed && key !== null && <Text bold dimColor>{named(key)}</Text>}
+            {ds.map(card)}
+          </Box>
+        ))}
+        {others.length > 0 && (
+          <Button
+            key="other-workspaces"
+            label={showAll ? 'Hide other Slack workspaces' : `Show ${others.length} draft${others.length === 1 ? '' : 's'} for other Slack workspaces`}
+            plain
+            dimColor
+            onPress={() => update($, allDrafts, v => !v)}
+          />
+        )}
       </Box>
     )
   })

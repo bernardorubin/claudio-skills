@@ -1,7 +1,7 @@
 import { expect, mock, test } from 'claude-code/testing'
 
 import type { BoardSnap } from '../types'
-import { ageOf, groupWaiting, hostOf, mcpText, mergePeople, ownersFromRemotes, parseIssues, parsePrs, parseTrackerList, peopleOf, pickerPeople, placeOf, projectFor, waitingRowFromDraft, workspaceKey, workspaceOf } from './board'
+import { ageOf, byWorkspace, draftsInScope, groupWaiting, hostOf, mcpText, mergePeople, ownersFromRemotes, parseIssues, parsePrs, parseTrackerList, peopleOf, pickerPeople, placeOf, projectFor, waitingRowFromDraft, workspaceKey, workspaceOf } from './board'
 
 const issue = (key: string, status: string, assignee: string | null, extra: object = {}) => ({
   key,
@@ -139,6 +139,15 @@ test('drops Slack asks older than 30 days, lists who the pickers offer, and pick
   expect([workspaceKey('acme-grid.enterprise.slack.com'), workspaceKey('acme-grid'), workspaceKey(undefined), workspaceKey(hostOf('https://x.test/p1'))]).toEqual(['acme-grid', 'acme-grid', 'unsorted', 'unsorted'])
   expect(hostOf('https://acme-grid.enterprise.slack.com/team/U1')).toBe('acme-grid.enterprise.slack.com')
   expect(workspaceOf('---\npost_in: [#eng](https://acme-grid.enterprise.slack.com/archives/C1/p1)\n---\nhi')).toBe('acme-grid.enterprise.slack.com')
+  // the drafts pane: a project sees its workspace's drafts and those with no Slack link; one that names
+  // no workspace sees all; groups keep the order of each one's newest draft
+  const d = (name: string, host?: string) => ({ name, text: host === undefined ? 'no link' : `---\npost_in: [#x](https://${host}/archives/C1/p1)\n---\nhi` })
+  const list = [d('a', 'other-co.slack.com'), d('b', 'acme-grid.enterprise.slack.com'), d('c'), d('e', 'other-co.slack.com')]
+  const names = (ds: { name: string }[]) => ds.map(x => x.name)
+  const scoped = draftsInScope(list, 'acme-grid')
+  expect([names(scoped.shown), names(scoped.others)]).toEqual([['b', 'c'], ['a', 'e']])
+  expect(names(draftsInScope(list, 'unsorted').shown)).toEqual(['a', 'b', 'c', 'e'])
+  expect(byWorkspace(list).map(([key, ds]) => [key, names(ds)])).toEqual([['other-co', ['a', 'e']], ['acme-grid', ['b']], ['unsorted', ['c']]])
   expect(mergePeople([{ name: 'Sam', at: 1 }, { name: 'Ana', at: 2 }], [{ name: 'Sam Lee', at: 3 }, { name: 'Ana', at: 1 }])).toEqual([
     { name: 'Sam Lee', at: 3 },
     { name: 'Ana', at: 2 },

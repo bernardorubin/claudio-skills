@@ -26,6 +26,7 @@ Upgrading from 0.3 or 0.4 with the Artifact page: 0.5 syncs only the Vercel page
 ## How it syncs
 
 - A saved draft reaches the page within 3 s.
+- Once the drafts span more than one Slack workspace (read from each draft's `post_in` or `tag` link), the page shows a tab per workspace plus All, and remembers the one you picked. A draft with no Slack link shows under every tab. Pages deployed before 0.6 need `/slack-drafts-mobile` again to get the tabs.
 - The page refreshes every 15 s and whenever you return to it.
 - A Sent or delete tap moves the file within 15 s while Claude Code is open on the Mac. With no session open, the tap waits on the page and the file moves when a session starts.
 - The mod only reads the page while a draft it pushed is still there, so an empty page costs no requests.
