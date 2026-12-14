@@ -57,8 +57,6 @@ Everything is a **skill** — no `claudio:` prefix needed when invoking. Skills 
 | `/vault-init` | "init a vault here", "set up a knowledge vault", "scaffold the wiki" |
 | `/vault-resolve-conflicts` | "resolve vault conflicts", "union merge the vault" |
 | `/vault-cleanup` | "clean up the vault", "vault cleanup", "prune the wiki" — fixes the mechanical lint, strips status that crept in, corrects stale claims, and asks before pruning, merging or archiving a page |
-| `/git-ac` | "commit but don't push", "stage and commit locally" |
-| `/git-pull-reapply` | "pull and reapply", "safe pull", "rebase from remote" |
 | `/save-session-to-worklog` | "save this session", "log to worklog", "update my standup notes" |
 | `/standup` | "write my standup", "standup update", "what did I do yesterday for standup", "what shipped this week" — writes a short standup-notes PDF from the worklog (ground truth, not memory); `week`, `5d` or "since last Tuesday" covers a range, adding what shipped by release (CHANGELOGs) and what's waiting and next (the project's tracker); `--md` writes markdown |
 | `/wrap-session` | "wrap up the session", "save to worklog and vault", "do both" — runs `/save-session-to-worklog`, `/save-to-vault` and `/claude-learn` in one pass, then moves the Desktop files the session created and is done with to the Trash |
@@ -66,7 +64,6 @@ Everything is a **skill** — no `claudio:` prefix needed when invoking. Skills 
 | `/session-status` | "where are we", "what's the status of everything", "what's still open", "loose ends" — status board of every request in the session (feature, bugfix, ticket, unanswered question), verified against git/PRs/Jira, plus what's blocking and what's missing |
 | `/handoff` | "write a handoff doc", "hand this off to a new session", "context is getting long" — compacts the conversation into `~/Desktop/handoff-<slug>.md` for a fresh session to pick up |
 | `/claude-learn` | "document what we learned", "update CLAUDE.md with this" — writes the session's lessons to the right CLAUDE.md, then proposes skills for asks you keep repeating |
-| `/claude-modularize` | "split up CLAUDE.md", "modularize CLAUDE.md" |
 | `/update-claudio` | "update claudio", "update my skills to the latest", "update the toolkit" — pulls the newest published version of this plugin via the `claude plugin` CLI |
 
 The plugin also bundles one subagent: `code-reviewer`, the parallel review agent `/pr-review` launches for its focus-area passes.

@@ -49,7 +49,6 @@ Chain the skills that already exist rather than restating them:
 | Execute the plan | `superpowers:subagent-driven-development` or `executing-plans` |
 | Any UI work | `impeccable` + `frontend-design` |
 | Debugging something that does not reproduce | `superpowers:systematic-debugging` |
-| Stage + commit locally | `git-ac` |
 | Self-review before shipping | `pr-review` / `review-cycle` |
 | Log the session | `wrap-session` |
 | Every release after the first | `cut-release` |

@@ -67,9 +67,8 @@ plowing ahead — the user would rather be asked than surprised.
 
 ### 4. Run gates + push
 Run the project's quality gates (lint / typecheck / tests — from the repo's CLAUDE.md)
-on what you touched; fix what your changes broke. Then commit (prefer `git-ac` when
-`git status` shows only this loop's files, else surgical `git add` + commit; imperative
-message, no AI attribution) and **push to the PR branch**. Never push to a base branch
+on what you touched; fix what your changes broke. Then commit (surgical `git add <files>` + commit;
+imperative message, no AI attribution) and **push to the PR branch**. Never push to a base branch
 (`main`/`staging`/`develop`). Never commit DB schema changes.
 
 ### 5. Answer the bots, then update the comment

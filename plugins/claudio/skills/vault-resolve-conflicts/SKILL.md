@@ -129,7 +129,7 @@ The one case union gets wrong: **same line, both sides edited differently** (e.g
 
 ## Notes
 
-- Never auto-commit. The user reviews `git diff --cached` and commits with `/git-ac` or by hand.
+- Never auto-commit. The user reviews `git diff --cached` and commits it themselves.
 - If `git merge-file --union` reports an error (rare — usually means the file isn't actually conflicted at the index level), surface the error and stop on that file, continue with the rest.
 - For non-markdown files in the vault (rare), still applies — union just concatenates text. If the user has YAML frontmatter or JSON in conflict, they'll need to hand-merge; flag it.
 - Alternative for files that are ALWAYS append-only (like `wiki/log.md`): add a `.gitattributes` entry `wiki/log.md merge=union` to make git auto-resolve at merge/stash-apply time without needing this skill. This skill is the catch-all for everything else.
