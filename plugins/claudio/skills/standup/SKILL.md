@@ -126,6 +126,12 @@ confirms current state. Don't restate the whole ticket.
 Range mode is longer, one or two pages, headed `Standup, <start> to <today>`, in four
 sections:
 
+Under the heading, before the sections, a **summary**: one bold line with the totals ("10
+changes shipped in 8 releases across 3 repos"), then one tile per repo with its count of
+tickets (or of changes with no ticket, labelled "fixes, no tickets") and its release
+versions. Counts come from Step 2b's release lines, so each tile matches the Shipped section
+below it.
+
 1. **Shipped**: Step 2b's release lines, grouped by repo.
 2. **Other work**: one bullet per initiative that didn't ship in a release (8 to 12 bullets
    across both sections), sub-bullets only where a line would run past about 90 characters.
