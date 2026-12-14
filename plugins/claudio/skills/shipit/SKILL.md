@@ -24,7 +24,6 @@ orchestra. Lean on:
 |------|----------------|
 | Read / update / comment / transition a ticket | `jira-cli` for Jira; otherwise the tracker steps in the repo's CLAUDE.md |
 | Simplify the change before committing | `simplify` (built into Claude Code) |
-| Stage + commit locally (no push) | `git-ac` |
 | Generate / update the PR description | `pr-description` |
 | Self-review before marking ready | `pr-review` (default — a repo may name a specialized reviewer in its CLAUDE.md) |
 | Log the session (worklog + vault) at the end | `wrap-session` (runs `save-session-to-worklog` + `save-to-vault`) |
@@ -223,9 +222,8 @@ cycle's job). Then run the gates again, since its edits are code changes too. Sk
 trivial diff (a one-line fix, a copy or config tweak), and say so when it isn't available in
 this Claude Code. Doing it before the commit means the review cycle sees the simplified code.
 
-Commit with `git-ac` **only if `git status` shows just this task's files** — it runs
-`git add -A` and will sweep up unrelated edits. If there are stray changes, fall back to
-surgical `git add <files>` + commit. Commit message: imperative mood, single lead line, no
+Commit with a surgical `git add <files>` + commit, so stray edits elsewhere in the tree stay
+out. Commit message: imperative mood, single lead line, no
 body, no bullets, no Co-Authored-By / AI attribution. Prefix with the ticket key (`ABC-1234:
 <action>`) only when the user gave you one for this task.
 
