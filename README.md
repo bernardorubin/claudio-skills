@@ -20,7 +20,7 @@ Then, in each project you work on, set up its knowledge vault:
 /vault-init
 ```
 
-The vault is the plugin's memory: `vault-keeper` reads it for prior context and files what each session learns, `/save-to-vault` and `/wrap-session` write to it, and `/save-session-to-worklog` keeps your worklogs there for `/standup` and `/weekly-summary` to read. Without one, those skills lose their memory, and the worklogs land on `~/Desktop/` instead. Until you have a vault anywhere, a new session shows a one-time reminder.
+The vault is the plugin's memory: `vault-keeper` reads it for prior context and files what each session learns, `/save-to-vault` and `/wrap-session` write to it, and `/save-session-to-worklog` keeps your worklogs there for `/standup` to read. Without one, those skills lose their memory, and the worklogs land on `~/Desktop/` instead. Until you have a vault anywhere, a new session shows a one-time reminder.
 
 ## What's inside `claudio`
 
@@ -60,8 +60,7 @@ Everything is a **skill** — no `claudio:` prefix needed when invoking. Skills 
 | `/git-ac` | "commit but don't push", "stage and commit locally" |
 | `/git-pull-reapply` | "pull and reapply", "safe pull", "rebase from remote" |
 | `/save-session-to-worklog` | "save this session", "log to worklog", "update my standup notes" |
-| `/standup` | "write my standup", "standup update", "what did I do yesterday for standup" — writes a short standup-notes PDF from the worklog (ground truth, not memory); "since last Tuesday" covers a range, `--md` writes markdown |
-| `/weekly-summary` | "weekly summary", "what shipped this week", "summary for the weekly meeting" — keeps one living page per project (meeting brief, day strip, releases, shipped, open) that refreshes daily and opens on the last 7 days, with any dates and filters, from GitHub, Jira, the vault and the worklog |
+| `/standup` | "write my standup", "standup update", "what did I do yesterday for standup", "what shipped this week" — writes a short standup-notes PDF from the worklog (ground truth, not memory); `week`, `5d` or "since last Tuesday" covers a range, adding what shipped by release (CHANGELOGs) and what's waiting and next (the project's tracker); `--md` writes markdown |
 | `/wrap-session` | "wrap up the session", "save to worklog and vault", "do both" — runs `/save-session-to-worklog`, `/save-to-vault` and `/claude-learn` in one pass, then moves the Desktop files the session created and is done with to the Trash |
 | `/initiative-status` | "where are we on the self-pay transition", "check the #launch channel, do we need to promote, what's missing" — a named initiative across Slack, the tracker, PRs and production, then the channel update |
 | `/session-status` | "where are we", "what's the status of everything", "what's still open", "loose ends" — status board of every request in the session (feature, bugfix, ticket, unanswered question), verified against git/PRs/Jira, plus what's blocking and what's missing |

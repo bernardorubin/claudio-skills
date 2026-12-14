@@ -409,7 +409,7 @@ const SESSION_COMMANDS = [
   ['🤝 Handoff', '/handoff'],
   ['📝 Standup', '/standup'],
   ['🧾 Session status', '/session-status'],
-  ['📊 Weekly summary', '/weekly-summary'],
+  ['📊 Week summary', '/standup week'],
 ] as const
 const TRIAGE_COMMANDS = [
   ['Everything', '/super-triage'],
