@@ -128,10 +128,12 @@ test("shows the project's Slack workspace and drafts with none; other workspaces
   expect(await ui.find({ key: 'copy-nick-1214-1000.md' })).toBeDefined()
   expect(await ui.find({ key: 'copy-sam-1214-0800.md' })).toBeDefined()
   expect(await ui.find({ key: 'copy-brandt-1214-0900.md' })).toBeUndefined()
+  expect((await ui.find({ key: 'other-workspaces' }))?.props.label).toBe('Show 1 draft for other Slack workspaces')
   await ui.press({ key: 'other-workspaces' })
   await ui.unmount()
 
   const all = await $.ui.mount({ plugin: 'claudio', surface: 'desktop', ...PANE })
+  expect((await all.find({ key: 'other-workspaces' }))?.props.label).toBe('Hide other Slack workspaces')
   expect(await all.find({ key: 'copy-brandt-1214-0900.md' })).toBeDefined()
   expect(await all.find({ type: 'Text', text: 'other-co' })).toBeDefined()
   await all.unmount()
@@ -259,6 +261,35 @@ test('/slack-drafts opens the pane and says how many drafts it holds', async ($,
 
 type File = { name: string; kind: 'file'; size: number; mtimeMs: number; isLink: boolean }
 const file = (name: string, mtimeMs = 100): File => ({ name, kind: 'file', size: 1, mtimeMs, isLink: false })
+
+test('a draft this session writes for another workspace opens the pane with it showing', async ($, on) => {
+  let files: File[] = []
+  const OTHER = '---\npost_in: [DM](https://other-co.slack.com/team/U1)\n---\nRelease is out.'
+  const CONFIG = JSON.stringify({ projects: { '/Users/test/apps/acme': { slackWorkspace: 'acme-grid' } } })
+  on('env.get', ($, e) => ({ value: e.name === 'HOME' ? '/Users/test' : undefined }))
+  on('fs.list', ($, e) => ({ value: e.path === DIR ? files : [] }))
+  on('fs.read', ($, e) => ({ value: e.path.endsWith('/work-status.json') ? CONFIG : OTHER }))
+  on('ui.open', () => ({ value: { isPlaced: true as const } }))
+  on('tool.call', ($, e) => {
+    if (e.tool === 'Write') files = [file('brandt-1214-1119.md')]
+    return { result: {}, text: '' }
+  })
+  on('command.register', ($, e) => ({ value: { command: e.name } }))
+  on('session.start', () => ({ cwd: '/Users/test/apps/acme' }))
+  on('session.cwd', () => ({ value: '/Users/test/apps/acme' }))
+  on('ui.render', ($, e) => {
+    const { Box } = $.ui.resolve(e)
+    return <Box key="engine" />
+  })
+
+  await $.session.start({ cwd: '/Users/test/apps/acme', surface: 'desktop', isInteractive: true })
+  await $.tool.call({ tool: 'Write', file_path: `${DIR}/brandt-1214-1119.md`, content: OTHER })
+  const ui = await $.ui.mount({ plugin: 'claudio', surface: 'desktop', ...PANE })
+  expect(await ui.find({ key: 'copy-brandt-1214-1119.md' })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: 'No drafts for acme-grid.' })).toBeDefined()
+  expect((await ui.find({ key: 'other-workspaces' }))?.props.label).toBe('Hide other Slack workspaces')
+  await ui.unmount()
+})
 
 test('a draft saved by any tool opens the pane; other calls leave it shut', async ($, on) => {
   let files: File[] = []

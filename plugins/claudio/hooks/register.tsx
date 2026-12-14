@@ -31,13 +31,13 @@ const signature = (files: { name: string; mtimeMs: number }[]) => files.map(f =>
 
 // Reads the files only when the folder's names or mtimes moved, so polling it is cheap.
 const refresh = async ($: EngineInterface) => {
-  const scope = await projectAsksKey($)
-  if ((await read($, draftScope)) !== scope) await update($, draftScope, () => scope)
   const dir = await dirOf($)
   const entries = await $.fs.list(dir).catch(() => [])
   const mds = entries.filter(f => f.kind === 'file' && f.name.endsWith('.md')).sort((a, b) => b.mtimeMs - a.mtimeMs)
   const held = await read($, drafts)
   if (signature(mds) === signature(held)) return held
+  const scope = await draftScopeOf($)
+  if (scope !== null && (await read($, draftScope)) !== scope) await update($, draftScope, () => scope)
   // a draft moved between the listing and the read (another session, the phone mod) drops out until the next poll
   const found = await Promise.all(
     mds.map(async f => {
@@ -278,6 +278,19 @@ const readSeen = async ($: EngineInterface): Promise<string[]> => {
   return f !== null && Array.isArray(f.seen) ? f.seen.filter((n): n is string => typeof n === 'string') : []
 }
 const writeSeen = async ($: EngineInterface, seen: string[]) => $.fs.write(`${await slackDir($)}/seen.json`, `${JSON.stringify({ seen }, null, 2)}\n`)
+
+// The drafts pane's scope, read again whenever the drafts folder moves: the open project's workspace
+// key, `unsorted` when it names none or there is no work-status.json, and null when the file doesn't
+// parse right now (mid-write), so the pane keeps its last scope instead of showing every workspace.
+const draftScopeOf = async ($: EngineInterface) => {
+  const raw = await $.fs.read(`${await configDir($)}/work-status.json`).catch(() => '')
+  if (raw.trim() === '') return 'unsorted'
+  try {
+    return workspaceKey(projectFor(JSON.parse(raw) as Parameters<typeof projectFor>[0], await $.session.cwd())?.slackWorkspace ?? null)
+  } catch {
+    return null
+  }
+}
 
 // The open project's asks file: its Slack workspace's, or unsorted.json for a project that names none.
 const projectAsksKey = async ($: EngineInterface) => {

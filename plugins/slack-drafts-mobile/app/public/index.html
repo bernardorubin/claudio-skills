@@ -57,7 +57,7 @@
   .list { display: grid; gap: 14px; }
   /* one tab per Slack workspace, shown once the drafts span more than one */
   .tabs { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; margin-bottom: -6px; }
-  .tabs button { min-height: 36px; padding: 0 12px; font-size: 0.875rem; border-color: var(--rule); color: var(--muted); flex: none; }
+  .tabs button { min-height: 44px; padding: 0 14px; font-size: 0.875rem; border-color: var(--rule); color: var(--muted); flex: none; }
   .tabs button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
 
   .draft { background: var(--surface); border: 1px solid var(--rule); border-radius: 12px; padding: 14px;
@@ -229,18 +229,25 @@
     }
   };
 
-  // The Slack workspace a draft is for, read as the Mac's pane reads it: the first part of the host
-  // in the post_in or tag link of its header; '' when it names none.
+  // The Slack workspace a draft is for: the first part of the host in its header's post_in link, else
+  // its tag link; '' when neither has one. Mirrors workspaceOf + workspaceKey in claudio's
+  // hooks/board.ts, which the Mac's pane uses, so a draft lands under the same workspace on both.
   const workspaceOf = md => {
-    const head = /^---\n([\s\S]*?)\n---/.exec(md);
-    const link = head && /\(https:\/\/([^)\s/]*slack\.com)\//.exec(head[1]);
+    const head = /^---\r?\n([\s\S]*?)\r?\n---/.exec(md);
+    const field = key => (head && new RegExp('^' + key + ':(.*)$', 'm').exec(head[1]) || ['', ''])[1];
+    const link = /\(https:\/\/([^)\s/]*slack\.com)[^)\s]*\)/.exec(field('post_in') + ' ' + field('tag'));
     return link ? link[1].split('.')[0].toLowerCase() : '';
   };
 
-  // A tab per workspace, plus All. A draft that names no workspace shows under every tab.
+  // A tab per workspace, plus All. A draft that names no workspace shows under every tab. The tabs are
+  // rebuilt only when the workspaces or the pick change, so a refresh never takes focus off one.
+  let tabsDrawn = null;
   const drawTabs = () => {
     const keys = [...new Set(drafts.map(d => workspaceOf(d.md)).filter(Boolean))];
     if (!keys.includes(workspace)) workspace = '';
+    const state = keys.join('|') + '#' + workspace;
+    if (state === tabsDrawn) return;
+    tabsDrawn = state;
     tabs.hidden = keys.length < 2;
     tabs.innerHTML = '';
     if (tabs.hidden) return;
