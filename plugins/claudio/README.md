@@ -1,6 +1,6 @@
 # claudio
 
-A Claude Code toolkit — **41 skills, no prefix to type**. Shipping pipelines (new app / ticket / release), code reviews (PR / local / full-repo audit), git workflow, Claude meta tasks, external integrations, and per-project knowledge vaults.
+A Claude Code toolkit — **40 skills, no prefix to type**. Shipping pipelines (new app / ticket / release), code reviews (PR / local / full-repo audit), git workflow, Claude meta tasks, external integrations, and per-project knowledge vaults.
 
 > **Heads up**: examples throughout use placeholder names — `acme`/`beacon` projects, `acme`/`work` Jira instances, `ACME-####` ticket prefixes. They're illustrative; the plugin works for any project. Two spots hold config you replace with your own: the **Project Map** in `/save-session-to-worklog` and the vault registry under `~/.config/claudio/vaults.json`.
 
@@ -18,7 +18,7 @@ Then, in each project you work on, set up its knowledge vault:
 /vault-init
 ```
 
-The vault is the plugin's memory: `vault-keeper` reads it for prior context and files what each session learns, `/save-to-vault` and `/wrap-session` write to it, and `/save-session-to-worklog` keeps your worklogs there for `/standup` and `/weekly-summary` to read. Without one, those skills lose their memory, and the worklogs land on `~/Desktop/` instead. Until you have a vault anywhere, a new session shows a one-time reminder.
+The vault is the plugin's memory: `vault-keeper` reads it for prior context and files what each session learns, `/save-to-vault` and `/wrap-session` write to it, and `/save-session-to-worklog` keeps your worklogs there for `/standup` to read. Without one, those skills lose their memory, and the worklogs land on `~/Desktop/` instead. Until you have a vault anywhere, a new session shows a one-time reminder.
 
 ## Skills only — no prefix
 
@@ -157,10 +157,7 @@ Logs the current session's work into a monthly worklog file. **Vault-aware**: if
 ```
 
 ### `/standup`
-The read-back companion to `/save-session-to-worklog`: it writes daily-standup notes **from the worklog** (the ground truth the worklog skill wrote) to `~/Desktop/standup-YYYY-MM-DD.pdf`, so the update reflects what actually got done rather than what you half-remember. Reads the last working day's entries (vault-aware, same source), optionally confirms ticket status with `jira-cli`, pulls "today" from your in-progress tickets or a quick ask, and keeps it to 3-6 one-line bullets (Yesterday / Today / Blockers). Give it a range ("since last Tuesday", `--since <date>`) and it reads every logged day since then, grouped by initiative rather than by day, with a Waiting on others line; `--md` (or asking for markdown) writes `~/Desktop/standup-YYYY-MM-DD.md` instead of the PDF, and a later "update my standup" edits that file. PDF conversion uses macOS's built-in `cupsfilter` — no extra tooling. If the worklog has nothing logged for the last working day, it says so instead of inventing a standup. Auto-triggers on "write my standup", "standup update", "what did I do yesterday for standup".
-
-### `/weekly-summary`
-One living page per project, at a link that never changes, published as a private Artifact: a meeting brief (Shipped / In progress and upcoming), a day strip with activity counts, then Releases, Shipped and Open ledgers. It opens on the last 7 days; the reader can pick any dates (this week, last week, the last 30 days, or custom), filter by person, repo, section and text, copy the brief for Slack, and copy a link to the dates on screen. The first run in a project publishes the page and, in the desktop app, schedules a daily refresh (8:00 by default; it runs while the app is open). Each refresh adds the new days to the page's own database as day documents, so data never republishes the page and every past date keeps its brief. Facts come from GitHub PRs, Jira (tickets, and released fix versions, GitHub releases, `CHANGELOG.md` or production deploys as releases), the worklog and the vault; every line must trace to one of them. Settings live in `~/.config/claudio/weekly-summary.json`; pages from the old one-per-week version are imported as history. Without the Artifact tool it keeps a local page in `~/Desktop/weekly-summaries/`. Auto-triggers on "weekly summary", "what shipped this week", "summary for the weekly meeting", "refresh the weekly summary".
+The read-back companion to `/save-session-to-worklog`: it writes standup notes **from the worklog** (the ground truth the worklog skill wrote) to `~/Desktop/standup-YYYY-MM-DD.pdf`, so the update reflects what actually got done rather than what you half-remember. Daily mode reads the last working day's entries (vault-aware, same source), confirms ticket status in the project's tracker, pulls "today" from your in-progress tickets or a quick ask, and keeps it to 3-6 one-line bullets (Yesterday / Today / Blockers), printed with macOS's built-in `cupsfilter`. Give it a range (`week` for since the most recent Monday, `5d` for the last five days, "since last Tuesday", `--since <date>`) and it reads every logged day in it and writes a one- or two-page PDF for a standup or weekly meeting: **Shipped**, by release from each project repo's `CHANGELOG.md` (or GitHub releases), then other work grouped by initiative, **Waiting on others** and **Next up** from the project's tracker. The tracker is the one `/work-status` is set up with (Jira through `jira-cli`, or the project's tracker command), so it works on any tracker. Range mode prints HTML through headless Chrome when it's installed, else `cupsfilter`. `--md` (or asking for markdown) writes `~/Desktop/standup-YYYY-MM-DD.md` instead, and a later "update my standup" edits that file. If the worklog has nothing logged for the last working day, it says so instead of inventing a standup. Auto-triggers on "write my standup", "standup update", "what did I do yesterday for standup", "what shipped this week", "summary for the weekly meeting".
 
 ## Knowledge vaults
 
@@ -436,7 +433,7 @@ A pane beside the chat with the status of your work: your tickets, your PRs and 
 
 **Buttons** run their command with one click, as if you'd typed it in the session the pane is in (a running turn finishes first):
 
-- **🚀 Ship it**, **Wrap session**, **Handoff**, **Standup**, **Session status** and **Weekly summary**, one row.
+- **🚀 Ship it**, **Wrap session**, **Handoff**, **Standup**, **Session status** and **Week summary** (`/standup week`), one row.
 - **🔍 Review & promote**, **💬 Handle a Slack message** and **📌 Assign next to**: pick a person and the pane runs `/review-and-promote <name>`, `/handle-slack <name>` or `/assign-next <name>`. They list the people your sent drafts went to in the project's Slack workspace, whoever holds a ticket you handed off, whoever you're waiting on, and the project's `people`, newest first, plus **Someone else…**, which puts the command in the prompt for you to type the name.
 - **🧭 Triage**: Everything (`/super-triage`), Slack, Inbox, Figma or Vercel.
 

@@ -433,7 +433,7 @@ templates/              ← page templates
 
 ## Worklogs
 
-`/save-session-to-worklog` writes `raw/work-logs/<user>/<month>-<year>-<project>-worklog.md`, ending each day with the threads still open; `/standup` and `/weekly-summary` read those worklogs back. Work status lives in your tracker, not the wiki.
+`/save-session-to-worklog` writes `raw/work-logs/<user>/<month>-<year>-<project>-worklog.md`, ending each day with the threads still open; `/standup` reads those worklogs back. Work status lives in your tracker, not the wiki.
 
 ## Acknowledgments
 
