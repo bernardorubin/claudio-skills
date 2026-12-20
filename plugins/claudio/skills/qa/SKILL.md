@@ -128,7 +128,7 @@ flakier, and no more convincing.
 
 Capture evidence **per AC, at the moment it passes** — going back for it later means
 re-running everything. Take it in whatever form the interface produces: a response body,
-a log line, a query result, a screenshot. Save it under `~/Desktop/<TICKET>-screenshots/`
+a log line, a query result, a screenshot. Save it under `<desk>/<TICKET>-screenshots/` (<!-- Copy of the Desktop-folder rule: canonical in work-status-setup "Step 6". Keep in sync. --> `<desk>` is the project's Desktop folder: the `desktopFolder` of its entry in `~/.config/claudio/work-status.json` (the entry whose key is the working directory or its closest parent), else `~/Desktop`; create it if it's missing.)
 with names that say what they prove (`3-no-partner-event-shows-nulls.png`, not
 `screenshot3.png`); for non-UI evidence, a `.json`/`.txt` next to them beats a paraphrase.
 

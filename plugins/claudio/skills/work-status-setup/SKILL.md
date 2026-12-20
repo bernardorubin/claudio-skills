@@ -1,6 +1,6 @@
 ---
 name: work-status-setup
-description: Use when the user wants claudio's /work-status pane set up for the current project, or presses the pane's "Set up this project" button. Asks which GitHub owners' PRs to show, which tracker the tickets come from (Jira through jira-curl or the Atlassian plugin's MCP server, or any other tracker, such as Linear, Asana or GitHub Issues, through a small script it writes and tests), which board link to open and which Slack workspace, then writes the project's entry in ~/.config/claudio/work-status.json. Triggers on "/work-status-setup", "set up work status here", "set up work status for this project", "make work status read <tracker>".
+description: Use when the user wants claudio's /work-status pane set up for the current project, or presses the pane's "Set up this project" button. Asks which GitHub owners' PRs to show, which tracker the tickets come from (Jira through jira-curl or the Atlassian plugin's MCP server, or any other tracker, such as Linear, Asana or GitHub Issues, through a small script it writes and tests), which board link to open, which Slack workspace and which Desktop folder the project's files go in (`desktopFolder`, read by every skill that saves to the Desktop), then writes the project's entry in ~/.config/claudio/work-status.json. Triggers on "/work-status-setup", "set up work status here", "set up work status for this project", "make work status read <tracker>", "save this project's files in their own Desktop folder".
 ---
 
 # Work status setup
@@ -16,7 +16,8 @@ description: Use when the user wants claudio's /work-status pane set up for the 
       "boardUrl": "https://acme.atlassian.net/secure/RapidBoard.jspa?rapidView=12",
       "boardName": "Jira Web Board",
       "slackWorkspace": "acme",
-      "people": ["Sam Lee"]
+      "people": ["Sam Lee"],
+      "desktopFolder": "~/Desktop/acme"
     }
   }
 }
@@ -131,7 +132,26 @@ Merge them under the name Slack shows (the pickers pass that name to `/handle-sl
 `/review-and-promote`, which look the person up in Slack), and offer the list with every name
 selected, so the user only drops the ones that don't belong. Save the kept names as `people`.
 
-## Step 6: Write it
+## Step 6: Desktop folder
+
+Skills that save files for the user (PR reviews, screenshot and evidence folders, standup and
+open-work docs, handoffs) put them on the Desktop. Offer to keep this project's together in its
+own folder: `~/Desktop/<folder name>` (recommended), or the Desktop itself (leave `desktopFolder`
+out). Save the choice as `desktopFolder`, written with `~`.
+
+This is the canonical Desktop-folder rule; every skill that saves to the Desktop carries a marked
+copy (repo `CLAUDE.md`, "Shared plumbing"). `<desk>` is the project's Desktop folder: the
+`desktopFolder` of its entry in `~/.config/claudio/work-status.json` (the entry whose key is the
+working directory or its closest parent), else `~/Desktop`; create it if it's missing. In shell:
+
+```bash
+DESK=$(jq -r --arg d "$PWD" '[.projects // {} | to_entries[] | select(.key as $k | $d == $k or ($d | startswith($k + "/")))] | max_by(.key | length) | .value.desktopFolder // empty' ~/.config/claudio/work-status.json 2>/dev/null)
+DESK="${DESK:-$HOME/Desktop}"; DESK="${DESK/#\~/$HOME}"; mkdir -p "$DESK"
+```
+
+`~/Desktop/slack-drafts/` is not affected: the drafts pane and the phone page read that folder.
+
+## Step 7: Write it
 
 Read `~/.config/claudio/work-status.json` (create it as `{ "projects": {} }` if missing; if it
 exists but doesn't parse, show the parse error and stop: never recreate it), set

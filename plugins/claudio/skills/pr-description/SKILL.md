@@ -50,7 +50,9 @@ gh pr edit <PR_NUMBER> --body-file /tmp/pr-description.md
 
 **If successful**: Tell the user the PR description was updated and show the PR URL.
 
-**If failed** (e.g., no PR number, auth issues, not a GitHub repo): Fall back to saving at `~/Desktop/pr-description.md` and tell the user it couldn't update GitHub directly, so the file was saved to Desktop instead.
+**If failed** (e.g., no PR number, auth issues, not a GitHub repo): Fall back to saving at `<desk>/pr-description.md` and tell the user it couldn't update GitHub directly, so the file was saved there instead.
+<!-- Copy of the Desktop-folder rule: canonical in work-status-setup "Step 6". Keep in sync. -->
+`<desk>` is the project's Desktop folder: the `desktopFolder` of its entry in `~/.config/claudio/work-status.json` (the entry whose key is the working directory or its closest parent), else `~/Desktop`; create it if it's missing.
 
 Clean up the temp file after either outcome.
 

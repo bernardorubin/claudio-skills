@@ -39,8 +39,10 @@ The mechanical parts run through `scripts/flowmap.py` (python3, stdlib only; `si
   (mobile, desktop), the one the user names is the reference. The others only settle doubts,
   such as a variant list. Ask in one line if it isn't clear which page.
 - **The app.** Where the flow is defined, and a base URL (staging) for the path links.
-- **The folder.** `~/Desktop/<ticket-or-slug>-flow-map/` holds `figma/`, `built/`,
+- **The folder.** `<desk>/<ticket-or-slug>-flow-map/` holds `figma/`, `built/`,
   `frames.json`, `spec.json` and `flow-map.html`. A re-run reuses it.
+  <!-- Copy of the Desktop-folder rule: canonical in work-status-setup "Step 6". Keep in sync. -->
+  `<desk>` is the project's Desktop folder: the `desktopFolder` of its entry in `~/.config/claudio/work-status.json` (the entry whose key is the working directory or its closest parent), else `~/Desktop`; create it if it's missing.
 
 ### 2. List the Figma frames
 

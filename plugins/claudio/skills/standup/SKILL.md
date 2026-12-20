@@ -143,7 +143,10 @@ external assets) and print it with headless Chrome when it's installed:
 
 ```bash
 # $TMP: a fresh `mktemp -d` folder holding the standup.html you wrote
-OUT=~/Desktop/standup-$(date +%F).pdf
+# Copy of the Desktop-folder rule: canonical in work-status-setup "Step 6". Keep in sync.
+DESK=$(jq -r --arg d "$PWD" '[.projects // {} | to_entries[] | select(.key as $k | $d == $k or ($d | startswith($k + "/")))] | max_by(.key | length) | .value.desktopFolder // empty' ~/.config/claudio/work-status.json 2>/dev/null)
+DESK="${DESK:-$HOME/Desktop}"; DESK="${DESK/#\~/$HOME}"; mkdir -p "$DESK"
+OUT="$DESK/standup-$(date +%F).pdf"
 CHROME="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 "$CHROME" --headless=new --disable-gpu --no-pdf-header-footer --print-to-pdf="$OUT" "file://$TMP/standup.html" 2>/dev/null
 ```
@@ -174,12 +177,13 @@ Write that to a temp `.txt`, then convert with macOS's built-in `cupsfilter`:
 
 ```bash
 # ponytail: cupsfilter is built into macOS — no pandoc/reportlab/Chrome needed
-OUT=~/Desktop/standup-$(date +%F).pdf
+# $DESK: the project's Desktop folder; run the two DESK= lines from the range-mode block above first
+OUT="$DESK/standup-$(date +%F).pdf"
 cupsfilter /tmp/standup.txt > "$OUT" 2>/dev/null && echo "$OUT"
 ```
 
 With `--md` (or when the user asked for markdown), write the same notes as markdown to
-`~/Desktop/standup-$(date +%F).md` instead (markdown is fine there: bold initiative
+`$DESK/standup-$(date +%F).md` instead (markdown is fine there: bold initiative
 names, nested bullets), and skip the PDF.
 
 Then print the notes in chat too, so the user can read them without opening the file.
@@ -187,7 +191,7 @@ If the user asks to update them later in the day, edit that same file in place.
 
 ## What "done" looks like
 
-`~/Desktop/standup-YYYY-MM-DD.pdf` (or `.md`) exists with 3-6 concise bullets (in range mode: Shipped by release, other work by initiative, Waiting on others, Next up), "Yesterday"
+`<the project's Desktop folder>/standup-YYYY-MM-DD.pdf` (or `.md`) exists with 3-6 concise bullets (in range mode: Shipped by release, other work by initiative, Waiting on others, Next up), "Yesterday"
 sourced from the actual worklog (not memory), "Today" either pulled from live ticket
 status or confirmed with the user, and blockers honest. If the worklog had nothing
 for the last working day, that's surfaced rather than filled in with a guess.

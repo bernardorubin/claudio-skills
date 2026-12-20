@@ -84,10 +84,13 @@ to Waiting on someone else under its author, with what it waits on (a review, a 
 
 ## Step 6: Write the doc
 
-Compare with the newest earlier doc for this project (`~/Desktop/<project>-open-work-*.md`):
+<!-- Copy of the Desktop-folder rule: canonical in work-status-setup "Step 6". Keep in sync. -->
+`<desk>` is the project's Desktop folder: the `desktopFolder` of its entry in `~/.config/claudio/work-status.json` (the entry whose key is the working directory or its closest parent), else `~/Desktop`; create it if it's missing.
+
+Compare with the newest earlier doc for this project (`<desk>/<project>-open-work-*.md`):
 keys that are gone or Done since then go on one "Closed since the last list" line, left out
 when nothing closed. Then write
-`~/Desktop/<project>-open-work-YYYY-MM-DD.md`, where `<project>` is the folder name, in this
+`<desk>/<project>-open-work-YYYY-MM-DD.md`, where `<project>` is the folder name, in this
 shape. Leave out a section that has nothing in it.
 
 ```markdown

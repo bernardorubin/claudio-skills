@@ -132,7 +132,9 @@ it's enabled first, and never silently fall back to WebFetch/curl (they don't ru
 and won't see what the user sees). **Capture screenshots as you go** — the dashboard
 number, the failing request, the broken DOM — they're your evidence and they go in
 the Slack message later. Save them somewhere you can attach (e.g.
-`~/Desktop/<thing>-screenshots/`).
+`<desk>/<thing>-screenshots/`).
+<!-- Copy of the Desktop-folder rule: canonical in work-status-setup "Step 6". Keep in sync. -->
+`<desk>` is the project's Desktop folder: the `desktopFolder` of its entry in `~/.config/claudio/work-status.json` (the entry whose key is the working directory or its closest parent), else `~/Desktop`; create it if it's missing.
 
 ### 3. If you're blocked, get unblocked — don't guess past it
 

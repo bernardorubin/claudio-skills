@@ -30,7 +30,7 @@ Review code for quality, security vulnerabilities, performance issues, and adher
 **Examples:**
 
 ```
-/pr-review 463                          → PR mode, full review, saved to ~/Desktop
+/pr-review 463                          → PR mode, full review, saved to the Desktop folder
 /pr-review 463 --lite                   → PR mode, lightweight (fewer agents, diff-only)
 /pr-review 463 --inline                 → PR mode, conversation output only (no file)
 /pr-review 463 --output ~/reviews       → PR mode, custom output directory
@@ -47,7 +47,7 @@ Review code for quality, security vulnerabilities, performance issues, and adher
 |------|-------------|---------|
 | `--lite` | Lightweight: 2 agents (sonnet), diff-only reads, no code snippets | Off (full mode) |
 | `--inline` | Output review to conversation only, skip file output | Off (writes to file) |
-| `--output <path>` | Custom directory for review file output | `~/Desktop` |
+| `--output <path>` | Custom directory for review file output | The project's Desktop folder (Step 1) |
 | `--local` | Force local mode (review uncommitted + branch diff vs main, ignore PRs) | Off (auto-detect) |
 | `--full-repo` | Audit the entire codebase, not a diff. Confirm with the user first if the repo has >50 source files. | Off |
 | `--comment` | PR mode only: post the review to the PR as a single living comment — created once, updated in place on re-runs (Step 9.5). | Off (offer at end) |
@@ -75,7 +75,10 @@ Determine `review_mode` (depth):
 
 Determine output:
 - `output = "file"` (unless `--inline` is present, then `"inline"`)
-- `output_dir = "~/Desktop"` (unless `--output <path>` overrides)
+- `output_dir` = `<desk>` (unless `--output <path>` overrides)
+
+<!-- Copy of the Desktop-folder rule: canonical in work-status-setup "Step 6". Keep in sync. -->
+`<desk>` is the project's Desktop folder: the `desktopFolder` of its entry in `~/.config/claudio/work-status.json` (the entry whose key is the working directory or its closest parent), else `~/Desktop`; create it if it's missing.
 
 ### Step 2: Get Review Input
 
