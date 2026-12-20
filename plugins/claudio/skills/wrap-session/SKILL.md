@@ -19,8 +19,9 @@ invokes the skills that do each, in order, and reimplements none of them.
    right CLAUDE.md, then proposes skills for asks repeated across recent sessions and creates only
    the ones the user picks. This is what keeps learning from depending on the user remembering to
    run it.
-4. **Desktop cleanup** — move to the Trash the `~/Desktop` files and folders this
-   session created whose job is done, so the Desktop doesn't grow forever. Go by the
+4. **Desktop cleanup** — move to the Trash the files and folders on `~/Desktop` and in the
+   project's Desktop folder (`desktopFolder` in its `~/.config/claudio/work-status.json` entry,
+   when set) that this session created whose job is done, so the Desktop doesn't grow forever. Go by the
    conversation, not by file dates: a path qualifies only if a tool call in this
    session wrote it, and its content has reached where it was going or is no longer
    needed (screenshots or evidence uploaded to the Jira ticket or PR, a

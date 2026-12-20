@@ -168,7 +168,9 @@ For each thread, with the Figma MCP (`get_screenshot`, `fileKey` and node id):
 - **The render can be wider than the frame** when content overflows it (a carousel running
   off the right edge): the image keeps the frame's left edge at x 0 and its scale is 1, so
   crop from x 0 rather than centring on the image width.
-- Save to `~/Desktop/<TICKET-OR-SLUG>-figma/` with names that say what they show.
+- Save to `<desk>/<TICKET-OR-SLUG>-figma/` with names that say what they show.
+  <!-- Copy of the Desktop-folder rule: canonical in work-status-setup "Step 6". Keep in sync. -->
+  `<desk>` is the project's Desktop folder: the `desktopFolder` of its entry in `~/.config/claudio/work-status.json` (the entry whose key is the working directory or its closest parent), else `~/Desktop`; create it if it's missing.
 
 Look at each image before attaching it. A crop that misses the pinned element is wrong.
 

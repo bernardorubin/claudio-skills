@@ -106,8 +106,9 @@ Close with one sentence on where the session stands overall.
 - Freetext (e.g. `/session-status blockers`, `/session-status ACME-1204`) — filter to
   that, but still list everything else by title under a short "also open" line so
   nothing disappears.
-- `--file` — also write the report to `~/Desktop/session-status-<YYYY-MM-DD>.md`. Off
-  by default; the chat is the delivery.
+- `--file` — also write the report to `<desk>/session-status-<YYYY-MM-DD>.md`. Off
+  by default; the chat is the delivery. <!-- Copy of the Desktop-folder rule: canonical in work-status-setup "Step 6". Keep in sync. -->
+  `<desk>` is the project's Desktop folder: the `desktopFolder` of its entry in `~/.config/claudio/work-status.json` (the entry whose key is the working directory or its closest parent), else `~/Desktop`; create it if it's missing.
 
 ## Rules
 

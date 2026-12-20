@@ -179,7 +179,10 @@ recovered before you write anything else.
 
 ### 7. Capture evidence
 
-Save it locally to `~/Desktop/<TICKET-OR-SLUG>-prod-evidence/` with names that say what
+<!-- Copy of the Desktop-folder rule: canonical in work-status-setup "Step 6". Keep in sync. -->
+`<desk>` is the project's Desktop folder: the `desktopFolder` of its entry in `~/.config/claudio/work-status.json` (the entry whose key is the working directory or its closest parent), else `~/Desktop`; create it if it's missing.
+
+Save it locally to `<desk>/<TICKET-OR-SLUG>-prod-evidence/` with names that say what
 they prove (`1-prod-checkout-loads-fixed.png`, `2-prod-api-returns-200.txt`), not
 `screenshot1.png`. Take whatever the interface produces:
 
@@ -263,7 +266,7 @@ Slack update is wanted, draft it with `write-slack-message` — verdict first.
 
 Both PRs merged on green checks, the change verified working on staging before the main
 PR ever opened, production confirmed to be running the merged commit, healthy, and
-carrying the fix — with evidence in `~/Desktop/<TICKET-OR-SLUG>-prod-evidence/` and the
+carrying the fix — with evidence in `<desk>/<TICKET-OR-SLUG>-prod-evidence/` and the
 user asked where (if anywhere) it should be posted. Every Jira ticket in the promotion
 carries a what-shipped comment and sits in Done or Ready for QA, confirmed by re-reading
 its status (skipped when there is no ticket). Nothing submitted to a store, no OTA

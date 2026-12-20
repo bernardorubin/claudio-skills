@@ -213,8 +213,9 @@ commands live in the repo's CLAUDE.md (e.g. `pnpm lint` / `pnpm check` / `npx ts
 for a TS project, `ruff format && ruff check --fix` for a Python service, `shopify theme check`
 for a Shopify theme). Fix what your changes broke; flag pre-existing issues without fixing them
 unless asked. For a UI ticket, confirm it actually renders before calling it ready — capture
-screenshots of each key state to `~/Desktop/<TICKET>-screenshots/` as proof (your Playwright QA
-convention).
+screenshots of each key state to `<desk>/<TICKET>-screenshots/` as proof (your Playwright QA
+convention). <!-- Copy of the Desktop-folder rule: canonical in work-status-setup "Step 6". Keep in sync. -->
+`<desk>` is the project's Desktop folder: the `desktopFolder` of its entry in `~/.config/claudio/work-status.json` (the entry whose key is the working directory or its closest parent), else `~/Desktop`; create it if it's missing.
 
 Once the gates pass, run the built-in `simplify` skill on the change: it reviews the diff for
 reuse, simplification and efficiency and applies the cleanups (quality only; bugs are the review

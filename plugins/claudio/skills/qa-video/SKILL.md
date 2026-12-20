@@ -111,7 +111,7 @@ label carrying the paint, and a hidden element has no box to move the mouse to.
 
 ```bash
 qavid page "https://staging.example.com/select-billing-method?a=partner" \
-  --steps steps.mjs --out ~/Desktop/HPY-1234-screenshots --name buybox-selfpay
+  --steps steps.mjs --out "$DESK/HPY-1234-screenshots" --name buybox-selfpay
 ```
 
 `page` keeps the video even when the flow throws, because a recording of the
@@ -162,7 +162,7 @@ count, and a recording that drags or races is the one piece of evidence a review
 silently skips.
 
 ```bash
-qavid preview ~/Desktop/HPY-1234-screenshots/buybox-selfpay.mp4
+qavid preview "$DESK/HPY-1234-screenshots/buybox-selfpay.mp4"
 ```
 
 That opens it in QuickTime, where it plays and loops. Then ask, in one question
@@ -204,7 +204,14 @@ nowhere — the same way [[qa]] does. Don't pick silently.
 
 Name the file for what it proves — `insurance-link-lands-cobranded.mp4`, not
 `recording.mov` — and keep it beside the run's other evidence in
-`~/Desktop/<TICKET>-screenshots/` or `<TICKET>-prod-evidence/`.
+`<desk>/<TICKET>-screenshots/` or `<TICKET>-prod-evidence/`.
+<!-- Copy of the Desktop-folder rule: canonical in work-status-setup "Step 6". Keep in sync. -->
+`<desk>` is the project's Desktop folder: the `desktopFolder` of its entry in `~/.config/claudio/work-status.json` (the entry whose key is the working directory or its closest parent), else `~/Desktop`; create it if it's missing. In shell, `$DESK`:
+
+```bash
+DESK=$(jq -r --arg d "$PWD" '[.projects // {} | to_entries[] | select(.key as $k | $d == $k or ($d | startswith($k + "/")))] | max_by(.key | length) | .value.desktopFolder // empty' ~/.config/claudio/work-status.json 2>/dev/null)
+DESK="${DESK:-$HOME/Desktop}"; DESK="${DESK/#\~/$HOME}"; mkdir -p "$DESK"
+```
 
 ## Never record
 
