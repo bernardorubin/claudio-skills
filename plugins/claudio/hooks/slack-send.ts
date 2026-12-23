@@ -8,6 +8,8 @@ export type Send = { channel: string; name: string; thread?: string; text: strin
 
 const CHANNEL = /\/archives\/(\w+)(?:\/p(\d+)(\d{6}))?(?:\?(?:[^)\s]*&)?thread_ts=(\d+\.\d+))?/
 const CODE_SPAN = /`([^`]+)`/
+// <!channel>, <@U1>, <!-- a comment -->: Slack acts on them and the pane's Markdown can hide them
+const RAW = /<[!@#][^>]*>/g
 const PERSON = /\[([^\]]+)\]\([^)\s]*\/team\/(\w+)[^)\s]*\)/g
 
 // "@handerson" and "@dkonovalov" both name one tagged person; two Sams name nobody.
@@ -43,7 +45,11 @@ export const sendOf = (md: string, channels: Record<string, string>): Send | nul
       if (inCode || fence) return line
       return line
         .split(CODE_SPAN)
-        .map((part, i) => (i % 2 ? `\`${part}\`` : part.split(MENTION).map((bit, k) => (k % 2 ? tag(bit) : bit)).join('')))
+        .map((part, i) => {
+          if (i % 2) return `\`${part}\``
+          unknown.push(...(part.match(RAW) ?? []))
+          return part.split(MENTION).map((bit, k) => (k % 2 ? tag(bit) : bit)).join('')
+        })
         .join('')
     })
     .join('\n')

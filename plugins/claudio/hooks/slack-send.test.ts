@@ -31,6 +31,10 @@ test('names the @names the tag line does not settle', () => {
   expect(sendOf(draft('https://x.slack.com/archives/C1', '@sam hi', twoSams), CHANNELS)?.unknown).toEqual(['@sam'])
 })
 
+test('refuses raw Slack codes, which the pane would not show', () => {
+  expect(sendOf(draft('https://x.slack.com/archives/C1', 'hi <!channel> <@U9> <!-- x --> `<!here>` a < b'), CHANNELS)?.unknown).toEqual(['<!channel>', '<@U9>', '<!-- x -->'])
+})
+
 test('a draft with files to attach keeps the copy', () => {
   expect(sendOf(draft('https://x.slack.com/archives/C1', 'hi', '[A](https://x.slack.com/team/U1)', 'attach: ~/a.png\n'), CHANNELS)).toBeNull()
 })

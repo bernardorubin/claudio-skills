@@ -73,7 +73,7 @@ const posted = new Set<string>()
 const sendLabel = (to: Send) => `${to.thread === undefined ? 'Send to' : 'Reply in'} ${to.name}`
 const postDraft = async ($: EngineInterface, d: Draft, mcp: string, to: Send) => {
   if (posted.has(d.name)) return
-  if (to.unknown.length > 0) return $.ui.toast(`Not sent: the draft's tag line doesn't say who ${to.unknown.join(', ')} is`)
+  if (to.unknown.length > 0) return $.ui.toast(`Not sent: the draft's tag line doesn't cover ${to.unknown.join(', ')}`)
   posted.add(d.name)
   const tool = `mcp__${mcp.replace(/[^\w-]/g, '_')}__slack_send_message` as const
   const consent = `The user pressed "${sendLabel(to)}" on the draft ${d.name}`
