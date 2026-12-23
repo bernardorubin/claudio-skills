@@ -33,18 +33,19 @@ const dirOf = async ($: EngineInterface) =>
 
 const signature = (files: { name: string; mtimeMs: number }[]) => files.map(f => `${f.name}@${f.mtimeMs}`).join('|')
 
-// Reads the files only when the folder's names or mtimes moved, so polling it is cheap.
+// Reads the draft files only when the folder's names or mtimes moved, so polling it is cheap. The
+// settings are read every time: they change on their own, and the held drafts outlive a reload.
 const refresh = async ($: EngineInterface) => {
+  const settings = await draftSettingsOf($)
+  if (settings !== null) {
+    if ((await read($, draftScope)) !== settings.scope) await update($, draftScope, () => settings.scope)
+    if (JSON.stringify(await read($, slackSend)) !== JSON.stringify(settings.send)) await update($, slackSend, () => settings.send)
+  }
   const dir = await dirOf($)
   const entries = await $.fs.list(dir).catch(() => [])
   const mds = entries.filter(f => f.kind === 'file' && f.name.endsWith('.md')).sort((a, b) => b.mtimeMs - a.mtimeMs)
   const held = await read($, drafts)
   if (signature(mds) === signature(held)) return held
-  const settings = await draftSettingsOf($)
-  if (settings !== null) {
-    if ((await read($, draftScope)) !== settings.scope) await update($, draftScope, () => settings.scope)
-    await update($, slackSend, () => settings.send)
-  }
   // a draft moved between the listing and the read (another session, the phone mod) drops out until the next poll
   const found = await Promise.all(
     mds.map(async f => {
@@ -310,7 +311,7 @@ const readSeen = async ($: EngineInterface): Promise<string[]> => {
 }
 const writeSeen = async ($: EngineInterface, seen: string[]) => $.fs.write(`${await slackDir($)}/seen.json`, `${JSON.stringify({ seen }, null, 2)}\n`)
 
-// The drafts pane's settings, read again whenever the drafts folder moves: its scope (the open
+// The drafts pane's settings, read again on every refresh: its scope (the open
 // project's workspace key, `unsorted` when it names none or there is no work-status.json) and the
 // channels it may post to. null when the file doesn't parse right now (mid-write), so the pane keeps
 // its last scope instead of showing every workspace.
