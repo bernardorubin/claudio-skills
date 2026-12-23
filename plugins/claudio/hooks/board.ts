@@ -1,12 +1,12 @@
 // The /work-status pane's pure parts: reading tracker and GitHub answers, turning a sent Slack draft
 // into a "waiting on" row, and grouping what waits on whom. Its hooks live in register.tsx.
 
-import type { BoardIssue, BoardPr, BoardSnap, RecentPerson, WaitingRow } from '../types'
+import type { BoardIssue, BoardPr, BoardSnap, RecentPerson, SlackSend, WaitingRow } from '../types'
 import { labelOf, splitDraft } from './slack-html'
 
 // A draft's header `key: value` lines, raw (post_in, tag); the drafts pane parses the same block.
 const HEADER = /^---\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/
-const draftHeader = (md: string): Record<string, string> =>
+export const draftHeader = (md: string): Record<string, string> =>
   Object.fromEntries(
     (HEADER.exec(md)?.[1] ?? '').split(/\r?\n/).flatMap(line => {
       const kv = /^\s*([a-z_]+):\s*(.+?)\s*$/.exec(line)
@@ -154,7 +154,7 @@ export type BoardTracker = { name: string; command: string }
 // Jira through the Atlassian plugin's MCP server: its name as /mcp lists it, and the site.
 export type BoardJiraMcp = { server: string; site: string }
 // jiraInstance wins over jiraMcp, and either over tracker, when several are set.
-export type BoardProject = { jiraInstance?: string; jiraMcp?: BoardJiraMcp; tracker?: BoardTracker; githubOwners?: string[]; boardUrl?: string; boardName?: string; slackWorkspace?: string; people?: string[] }
+export type BoardProject = { jiraInstance?: string; jiraMcp?: BoardJiraMcp; tracker?: BoardTracker; githubOwners?: string[]; boardUrl?: string; boardName?: string; slackWorkspace?: string; slackSend?: SlackSend; people?: string[] }
 // The project's settings: the longest folder in `projects` that holds `cwd`.
 export const projectFor = (config: { projects?: Record<string, BoardProject> }, cwd: string): BoardProject | null => {
   const folder = Object.keys(config.projects ?? {})

@@ -1,3 +1,7 @@
+// A project's `slackSend` setting: the channels (ID to name) the drafts pane may post to on the user's
+// press, and the Slack MCP server it posts through, as /mcp lists it.
+export type SlackSend = { mcp: string; channels: Record<string, string> }
+
 export type Draft = { name: string; path: string; mtimeMs: number; text: string }
 
 // A pose the pet holds for a few seconds: a new session, a finished turn, a failed tool.
@@ -45,6 +49,6 @@ export type UsageSnap = {
 
 declare module 'claude-code' {
   interface PluginState {
-    'claudio': { drafts: Draft[]; draftScope: string; allDrafts: boolean; snap: UsageSnap | null; blocked: string | null; tick: number; tool: string | null; plays: number; skill: string | null; outdated: string | null; command: string | null; flash: Flash | null; compacting: boolean; typing: boolean; endedAt: number; board: BoardSnap | null; waiting: WaitingRow[]; folded: string[]; tab: string; expanded: string[]; people: RecentPerson[]; picks: number; waitingError: string | null }
+    'claudio': { drafts: Draft[]; draftScope: string; allDrafts: boolean; slackSend: SlackSend | null; snap: UsageSnap | null; blocked: string | null; tick: number; tool: string | null; plays: number; skill: string | null; outdated: string | null; command: string | null; flash: Flash | null; compacting: boolean; typing: boolean; endedAt: number; board: BoardSnap | null; waiting: WaitingRow[]; folded: string[]; tab: string; expanded: string[]; people: RecentPerson[]; picks: number; waitingError: string | null }
   }
 }

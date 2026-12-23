@@ -1,4 +1,5 @@
 import type { On } from 'claude-code'
+import type { TestBody } from 'claude-code/testing'
 import { expect, mock, test } from 'claude-code/testing'
 
 import { clipboardScript } from './slack-html'
@@ -394,4 +395,77 @@ test('an upgrade from the artifact phone page says so once and clears what it le
   // the next session has nothing left to retire
   await $.session.start({ cwd: '/Users/test', surface: 'desktop', isInteractive: true })
   expect(toasts.filter(t => t.includes('retired the claude.ai phone page')).length).toBe(1)
+})
+
+// A project that lets the pane post to #agents (C1), with one draft for it and one for another channel.
+const SENDABLE = 'sam-1214-1000.md'
+const sendPane = async ($: Parameters<TestBody>[0], on: On, tag: string, answer: () => { result: unknown } | { deny: string }) => {
+  const files: Record<string, string> = {
+    [SENDABLE]: `---\npost_in: [#agents thread](https://acme.slack.com/archives/C1/p1797983019372989)\ntag: ${tag}\n---\n@sam looks good`,
+    'nick-1214-0900.md': '---\npost_in: [#eng](https://acme.slack.com/archives/C2)\n---\nMerged it.',
+  }
+  const CONFIG = JSON.stringify({ projects: { '/Users/test/apps/acme': { slackWorkspace: 'acme', slackSend: { mcp: 'slack-acme', channels: { C1: '#agents' } } } } })
+  const calls: unknown[] = []
+  const runs: string[][] = []
+  const toasts: string[] = []
+  on('env.get', ($, e) => ({ value: e.name === 'HOME' ? '/Users/test' : undefined }))
+  on('fs.list', ($, e) => ({ value: e.path === DIR ? Object.keys(files).map((name, i) => ({ name, kind: 'file' as const, size: 1, mtimeMs: 10 - i, isLink: false })) : [] }))
+  on('fs.read', ($, e) => (e.path.endsWith('/work-status.json') ? { value: CONFIG } : e.path.startsWith(`${DIR}/`) ? { value: files[e.path.slice(DIR.length + 1)] ?? '' } : { deny: 'ENOENT' }))
+  on('process.run', ($, e) => {
+    runs.push([...e.argv])
+    return { value: ok }
+  })
+  on('tool.call', ($, { tool, channel_id, message, thread_ts }: { tool: string; channel_id?: unknown; message?: unknown; thread_ts?: unknown }) => {
+    calls.push({ tool, channel_id, message, thread_ts })
+    return answer()
+  })
+  on('ui.toast', ($, e) => {
+    toasts.push(String(e.text))
+    return { value: undefined }
+  })
+  on('command.register', ($, e) => ({ value: { command: e.name } }))
+  on('session.start', () => ({ cwd: '/Users/test/apps/acme' }))
+  on('session.cwd', () => ({ value: '/Users/test/apps/acme' }))
+  on('ui.render', ($, e) => {
+    const { Box } = $.ui.resolve(e)
+    return <Box key="engine" />
+  })
+  await $.session.start({ cwd: '/Users/test/apps/acme', surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ plugin: 'claudio', surface: 'desktop', ...PANE })
+  return { ui, calls, moves: () => runs.filter(r => r[0] === 'mv' && r[1] === `${DIR}/${SENDABLE}`), toasts }
+}
+
+test('a draft for a channel the project lists has a send button in place of the copy, and posts once', async ($, on) => {
+  const { ui, calls, moves, toasts } = await sendPane($, on, '[Sam Park](https://acme.slack.com/team/U1)', () => ({ result: {} }))
+  expect((await ui.find({ key: `send-${SENDABLE}` }))?.props.label).toBe('Reply in #agents')
+  expect(await ui.find({ key: `copy-${SENDABLE}` })).toBeUndefined()
+  expect(await ui.find({ key: 'copy-nick-1214-0900.md' })).toBeDefined()
+  expect(await ui.find({ key: 'send-nick-1214-0900.md' })).toBeUndefined()
+  expect(calls).toEqual([])
+
+  await ui.press({ key: `send-${SENDABLE}` })
+  await ui.press({ key: `send-${SENDABLE}` })
+  await ui.unmount()
+  expect(calls).toEqual([{ tool: 'mcp__slack-acme__slack_send_message', channel_id: 'C1', message: '<@U1> looks good', thread_ts: '1797983019.372989' }])
+  expect(moves()).toEqual([['mv', `${DIR}/${SENDABLE}`, `${DIR}/sent/${SENDABLE}`]])
+  expect(toasts).toContain('Posted to #agents')
+})
+
+test('a post Slack refuses keeps the draft and can be tried again', async ($, on) => {
+  const { ui, calls, moves, toasts } = await sendPane($, on, '[Sam Park](https://acme.slack.com/team/U1)', () => ({ deny: 'not in channel' }))
+  await ui.press({ key: `send-${SENDABLE}` })
+  expect(moves()).toEqual([])
+  expect(toasts.join()).toContain('not in channel')
+  await ui.press({ key: `send-${SENDABLE}` })
+  await ui.unmount()
+  expect(calls.length).toBe(2)
+})
+
+test('a draft that tags someone the tag line does not name is not posted', async ($, on) => {
+  const { ui, calls, moves, toasts } = await sendPane($, on, '[Nick Conn](https://acme.slack.com/team/U2)', () => ({ result: {} }))
+  await ui.press({ key: `send-${SENDABLE}` })
+  await ui.unmount()
+  expect(calls).toEqual([])
+  expect(moves()).toEqual([])
+  expect(toasts.join()).toContain('@sam')
 })
