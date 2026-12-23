@@ -161,6 +161,16 @@ themselves: anything posted through the MCP (`slack_send_message`,
 using Claude", which they don't want. Those tools may also be denied in their
 settings; don't try them.
 
+**A channel the pane can post to.** The project's entry in
+`~/.config/claudio/work-status.json` may list channels under `slackSend` (a team's
+channel for its agents, say). Save the draft exactly as for any other channel: in the
+`/slack-drafts` pane it has a **Send to #channel** button in place of Copy for Slack, and
+the user's press posts it. You still never post it yourself. Two things that button needs:
+`post_in` links the channel (a new message) or the message to answer (its thread), and
+every `@name` in the message has its person in `tag`. A draft with `attach:` files keeps
+Copy for Slack. The report line says to press Send in the pane; on the phone page it's
+still a copy.
+
 **Name the place, never "everyone".** First match wins:
 1. A Slack link the user gave for this message: that thread or channel.
 2. The thread or channel this conversation is plainly about (a pasted thread).

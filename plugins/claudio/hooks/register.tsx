@@ -5,6 +5,8 @@ import type { BoardIssue, BoardPr, BoardSnap, Draft, Flash, RecentPerson, UsageS
 import { JIRA_FIELDS, JQL, STALE_MS, TRACKER_LISTS, hostOf, mcpText, workspaceKey, parseTrackerList, prLabel, ageOf, groupWaiting, mergePeople, ownersFromRemotes, reasonSummary, parseIssues, parsePrs, peopleOf, pickerPeople, projectFor, repliedPrompt, waitingRowFromDraft, workspaceOf, draftsInScope, byWorkspace } from './board'
 import type { BoardJiraMcp, BoardProject, BoardTracker, WaitingItem } from './board'
 import { MENTION, clipboardScript, labelOf, mentionBlocks, splitDraft } from './slack-html'
+import { sendOf } from './slack-send'
+import type { Send } from './slack-send'
 import { captionOf, lookOf, mascotOf, mascotPx, mascotSvg, moodOf, petColor, petFrame, signatureOf } from './pet'
 import type { Mascot } from './pet'
 import { MARKET_URL, isNewer, publishedVersion, updateNote } from './update-check'
@@ -22,6 +24,8 @@ const drafts = atom({ plugin: 'claudio', key: 'drafts' } as const, [])
 // workspace's drafts; `allDrafts` adds every other workspace's.
 const draftScope = atom({ plugin: 'claudio', key: 'draftScope' } as const, 'unsorted')
 const allDrafts = atom({ plugin: 'claudio', key: 'allDrafts' } as const, false)
+// The channels the open project lets the pane post to, through which Slack MCP server; null for none.
+const slackSend = atom({ plugin: 'claudio', key: 'slackSend' } as const, null)
 
 const home = async ($: EngineInterface) => (await $.env.get('HOME')) ?? ''
 const dirOf = async ($: EngineInterface) =>
@@ -36,8 +40,11 @@ const refresh = async ($: EngineInterface) => {
   const mds = entries.filter(f => f.kind === 'file' && f.name.endsWith('.md')).sort((a, b) => b.mtimeMs - a.mtimeMs)
   const held = await read($, drafts)
   if (signature(mds) === signature(held)) return held
-  const scope = await draftScopeOf($)
-  if (scope !== null && (await read($, draftScope)) !== scope) await update($, draftScope, () => scope)
+  const settings = await draftSettingsOf($)
+  if (settings !== null) {
+    if ((await read($, draftScope)) !== settings.scope) await update($, draftScope, () => settings.scope)
+    await update($, slackSend, () => settings.send)
+  }
   // a draft moved between the listing and the read (another session, the phone mod) drops out until the next poll
   const found = await Promise.all(
     mds.map(async f => {
@@ -57,6 +64,30 @@ const copyForSlack = async ($: EngineInterface, d: Draft) => {
   if (rich?.exitCode === 0) return $.ui.toast(`Copied ${labelOf(d.name).who} draft for Slack`)
   await $.process.run(['pbcopy'], { stdin: body })
   $.ui.toast('Copied as plain text (the Slack-safe copy failed)')
+}
+
+// Posts a draft to a channel the project lists in `slackSend`, as shown on the card, when the user
+// presses Send. $.tool.call and not $.mcp.call, so the user's own PreToolUse hooks can still refuse it.
+// A posted name stays in `posted`, so a draft that couldn't be moved to sent/ can't go out twice.
+const posted = new Set<string>()
+const sendLabel = (to: Send) => `${to.thread === undefined ? 'Send to' : 'Reply in'} ${to.name}`
+const postDraft = async ($: EngineInterface, d: Draft, mcp: string, to: Send) => {
+  if (posted.has(d.name)) return
+  if (to.unknown.length > 0) return $.ui.toast(`Not sent: the draft's tag line doesn't cover ${to.unknown.join(', ')}`)
+  posted.add(d.name)
+  const tool = `mcp__${mcp.replace(/[^\w-]/g, '_')}__slack_send_message` as const
+  const consent = `The user pressed "${sendLabel(to)}" on the draft ${d.name}`
+  const r = await $.tool
+    .call({ tool, consent, channel_id: to.channel, message: to.text, ...(to.thread === undefined ? {} : { thread_ts: to.thread }) })
+    .catch((e: unknown) => ({ deny: messageOf(e) }))
+  const failed = r.deny ?? ('isError' in r && r.isError ? (r.text ?? 'it answered an error') : null)
+  if (failed !== null) {
+    posted.delete(d.name)
+    return $.ui.toast(`Slack didn't confirm the post: ${failed}. Check ${to.name} before you send it again`)
+  }
+  const moved = await moveToSent($, d)
+  $.ui.toast(moved.exitCode === 0 ? `Posted to ${to.name}` : `Posted to ${to.name}, but the draft could not be moved: ${moved.stderr.trim()}`)
+  await refresh($)
 }
 
 // Selects the file in Finder, ready to drag into the Slack message.
@@ -279,14 +310,18 @@ const readSeen = async ($: EngineInterface): Promise<string[]> => {
 }
 const writeSeen = async ($: EngineInterface, seen: string[]) => $.fs.write(`${await slackDir($)}/seen.json`, `${JSON.stringify({ seen }, null, 2)}\n`)
 
-// The drafts pane's scope, read again whenever the drafts folder moves: the open project's workspace
-// key, `unsorted` when it names none or there is no work-status.json, and null when the file doesn't
-// parse right now (mid-write), so the pane keeps its last scope instead of showing every workspace.
-const draftScopeOf = async ($: EngineInterface) => {
+// The drafts pane's settings, read again whenever the drafts folder moves: its scope (the open
+// project's workspace key, `unsorted` when it names none or there is no work-status.json) and the
+// channels it may post to. null when the file doesn't parse right now (mid-write), so the pane keeps
+// its last scope instead of showing every workspace.
+const draftSettingsOf = async ($: EngineInterface) => {
   const raw = await $.fs.read(`${await configDir($)}/work-status.json`).catch(() => '')
-  if (raw.trim() === '') return 'unsorted'
+  if (raw.trim() === '') return { scope: 'unsorted', send: null }
   try {
-    return workspaceKey(projectFor(JSON.parse(raw) as Parameters<typeof projectFor>[0], await $.session.cwd())?.slackWorkspace ?? null)
+    const project = projectFor(JSON.parse(raw) as Parameters<typeof projectFor>[0], await $.session.cwd())
+    const send = project?.slackSend
+    // hand-edited: a half-filled setting means no Send button, not a pane that can't draw
+    return { scope: workspaceKey(project?.slackWorkspace ?? null), send: send?.mcp && send.channels ? send : null }
   } catch {
     return null
   }
@@ -702,6 +737,7 @@ export const register: Register = (on, options) => {
     const list = await read($, drafts)
     const scope = await read($, draftScope)
     const showAll = await read($, allDrafts)
+    const sendTo = await read($, slackSend)
 
     if (list.length === 0) {
       return <Text dimColor>No drafts yet. /write-slack-message saves them to ~/Desktop/slack-drafts.</Text>
@@ -712,6 +748,7 @@ export const register: Register = (on, options) => {
     const card = (d: Draft) => {
       const { who, when } = labelOf(d.name)
       const { body, where, attachments } = splitDraft(d.text)
+      const to = sendTo === null ? null : sendOf(d.text, sendTo.channels)
       return (
         <Box key={`draft-${d.name}`} flexDirection="column" borderStyle="round" borderDimColor paddingX={1} gap={1}>
           <Box gap={2}>
@@ -749,7 +786,11 @@ export const register: Register = (on, options) => {
             )}
           </Box>
           <Box gap={1} flexWrap="wrap">
-            <Button key={`copy-${d.name}`} label="Copy for Slack" variant="primary" onPress={() => copyForSlack($, d)} />
+            {sendTo !== null && to !== null ? (
+              <Button key={`send-${d.name}`} label={sendLabel(to)} variant="primary" onPress={() => postDraft($, d, sendTo.mcp, to)} />
+            ) : (
+              <Button key={`copy-${d.name}`} label="Copy for Slack" variant="primary" onPress={() => copyForSlack($, d)} />
+            )}
             <Button key={`sent-${d.name}`} label="Sent" onPress={() => markSent($, d)} />
             {/* ponytail: a one-glyph label is the icon; Button has no icon prop */}
             <Button key={`del-${d.name}`} label={'\u{1F5D1}'} plain dimColor onPress={() => trash($, d)} />

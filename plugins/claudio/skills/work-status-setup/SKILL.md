@@ -119,6 +119,14 @@ grep -rhoE 'https://[a-z0-9.-]+\.slack\.com' ~/Desktop/slack-drafts | sort | uni
 
 `slackWorkspace` is the host's first part (`acme` for `acme.enterprise.slack.com`).
 
+`slackSend` is only for a user who asks for it: the channels where the `/slack-drafts` pane shows a
+**Send** button in place of Copy for Slack, and the Slack MCP server it posts through, as `/mcp`
+lists it. Take each channel's ID from its Slack link.
+
+```json
+"slackSend": { "mcp": "slack", "channels": { "C0123ABCD": "#team-agents" } }
+```
+
 Then fill the pickers so they're useful from the first day, not only once drafts pile up. Gather the
 people this project works with, skipping the user:
 
