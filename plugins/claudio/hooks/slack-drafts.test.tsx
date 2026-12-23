@@ -451,6 +451,37 @@ test('a draft for a channel the project lists has a send button in place of the 
   expect(toasts).toContain('Posted to #agents')
 })
 
+test('a slackSend setting added while the drafts stay the same shows the send button on the next open', async ($, on) => {
+  let config = JSON.stringify({ projects: { '/Users/test/apps/acme': { slackWorkspace: 'acme' } } })
+  on('env.get', ($, e) => ({ value: e.name === 'HOME' ? '/Users/test' : undefined }))
+  on('fs.list', ($, e) => ({ value: e.path === DIR ? [{ name: SENDABLE, kind: 'file' as const, size: 1, mtimeMs: 1, isLink: false }] : [] }))
+  on('fs.read', ($, e) =>
+    e.path.endsWith('/work-status.json')
+      ? { value: config }
+      : e.path === `${DIR}/${SENDABLE}`
+        ? { value: '---\npost_in: [#agents](https://acme.slack.com/archives/C1)\n---\nlooks good' }
+        : { deny: 'ENOENT' },
+  )
+  on('process.run', () => ({ value: ok }))
+  on('command.register', ($, e) => ({ value: { command: e.name } }))
+  on('session.start', () => ({ cwd: '/Users/test/apps/acme' }))
+  on('session.cwd', () => ({ value: '/Users/test/apps/acme' }))
+  on('ui.render', ($, e) => {
+    const { Box } = $.ui.resolve(e)
+    return <Box key="engine" />
+  })
+  await $.session.start({ cwd: '/Users/test/apps/acme', surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ plugin: 'claudio', surface: 'desktop', ...PANE })
+  expect(await ui.find({ key: `copy-${SENDABLE}` })).toBeDefined()
+
+  config = JSON.stringify({ projects: { '/Users/test/apps/acme': { slackWorkspace: 'acme', slackSend: { mcp: 'slack-acme', channels: { C1: '#agents' } } } } })
+  // /reload-plugins runs session.start again and keeps $.state, so the held drafts still match the folder
+  await $.session.start({ cwd: '/Users/test/apps/acme', surface: 'desktop', isInteractive: true })
+  const label = (await ui.find({ key: `send-${SENDABLE}` }))?.props.label
+  await ui.unmount()
+  expect(label).toBe('Send to #agents')
+})
+
 test('a post Slack refuses keeps the draft and can be tried again', async ($, on) => {
   const { ui, calls, moves, toasts } = await sendPane($, on, '[Sam Park](https://acme.slack.com/team/U1)', () => ({ deny: 'not in channel' }))
   await ui.press({ key: `send-${SENDABLE}` })
