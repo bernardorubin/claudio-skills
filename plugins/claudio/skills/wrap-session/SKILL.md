@@ -1,6 +1,6 @@
 ---
 name: wrap-session
-description: Use at end of session when the user wants to do BOTH the worklog write AND the vault sweep in one command — the combined end-of-session wrap-up, which then documents the session's learnings in CLAUDE.md (claude-learn, including skill candidates) and moves finished files in the project's Desktop folder to the Trash. Triggers on phrases like "wrap up the session", "wrap session", "save session everywhere", "save to worklog and vault", "worklog and vault", "save both", "do both", "log and save the session", "end-of-session save". For only the worklog use [[save-session-to-worklog]]; for only the wiki use [[save-to-vault]].
+description: Use at end of session when the user wants to do BOTH the worklog write AND the vault sweep in one command — the combined end-of-session wrap-up, which then documents the session's learnings in CLAUDE.md (claude-learn, including skill candidates) and moves finished files in the project's Desktop folder to the Trash and deletes the session's merged local git branches. Triggers on phrases like "wrap up the session", "wrap session", "save session everywhere", "save to worklog and vault", "worklog and vault", "save both", "do both", "log and save the session", "end-of-session save". For only the worklog use [[save-session-to-worklog]]; for only the wiki use [[save-to-vault]].
 ---
 
 # Wrap Session
@@ -44,11 +44,29 @@ invokes the skills that do each, in order, and reimplements none of them.
      folders, and a ticket or PR whose status you couldn't read.
    - Trash with `trash <paths>` (`/usr/bin/trash`, macOS 15+), else
      `mv <path> ~/.Trash/`. Never `rm`: the Trash keeps a wrong call recoverable.
-5. **Report** — one combined summary: the worklog file + item count, the day's
+5. **Branches** — delete the local git branches this session created whose work has landed, in
+   every repo it worked in. Only branches a tool call in this session created (by you or a
+   subagent); never an earlier session's, the user's own, or a base branch (`main`, `master`,
+   `staging`, `develop`, `production`).
+   - `git fetch origin` first, then read each branch's PRs now:
+     `gh pr list -R <owner/repo> --head <branch> --state all --json number,state,baseRefName,headRefOid`.
+   - **Delete** when no PR is open and every local commit has landed: the branch is an ancestor of
+     `origin/<base>`, or, for a squash or rebase merge, of a merged PR's `headRefOid`
+     (`git merge-base --is-ancestor <branch> <sha>`).
+   - **Keep** it, and say why, when a PR is open, it has commits no merged PR holds, it merged to
+     staging but still has to go to production, it is checked out in another worktree, or a check
+     failed. A PR closed without merging: ask.
+   - Checked out in this session's checkout: only with a clean tree, `git switch <base>` and
+     `git pull --ff-only` first. If the switch fails, keep the branch.
+   - Delete with `git branch -D <branch>` (`-d` refuses squash merges) once the check above
+     passed, and note the SHA it prints: `git branch <branch> <sha>` brings it back. Local only:
+     never delete the remote branch or remove a worktree here.
+6. **Report** — one combined summary: the worklog file + item count, the day's
    `Open:` threads (the worklog skill writes them; say "nothing open" if none), the
    vault pages filed (or "nothing new to file"), the CLAUDE.md updates and skill
    candidates (or "nothing to document"), then what went to the Trash, what stays and why,
-   and the leftovers to ask about (or "already clean"). Don't repeat each sub-skill's full output.
+   and the leftovers to ask about (or "already clean"), and the branches deleted (with their
+   SHAs) and kept. Don't repeat each sub-skill's full output.
 
 ## Notes
 
@@ -58,7 +76,8 @@ invokes the skills that do each, in order, and reimplements none of them.
   learning-heavy but commit-light, or vice versa.
 - **`--dry`**: if `$ARGUMENTS` contains `--dry`, run the worklog step in its dry-run
   preview, **skip the vault write**, list the CLAUDE.md updates and skill candidates
-  without writing them, and list what the cleanup would trash without moving it (dry
+  without writing them, and list what the cleanup would trash and which
+  branches it would delete without doing either (dry
   means write nothing anywhere), then stop.
 - **No vault registered**: [[save-to-vault]] offers to run `/vault-init` on the spot.
   The worklog step already ran (it falls back to `~/Desktop/`), so a skip loses nothing
