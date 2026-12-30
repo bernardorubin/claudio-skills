@@ -1,6 +1,6 @@
 ---
 name: wrap-session
-description: Use at end of session when the user wants to do BOTH the worklog write AND the vault sweep in one command — the combined end-of-session wrap-up, which then documents the session's learnings in CLAUDE.md (claude-learn, including skill candidates) and moves the Desktop files the session is done with to the Trash. Triggers on phrases like "wrap up the session", "wrap session", "save session everywhere", "save to worklog and vault", "worklog and vault", "save both", "do both", "log and save the session", "end-of-session save". For only the worklog use [[save-session-to-worklog]]; for only the wiki use [[save-to-vault]].
+description: Use at end of session when the user wants to do BOTH the worklog write AND the vault sweep in one command — the combined end-of-session wrap-up, which then documents the session's learnings in CLAUDE.md (claude-learn, including skill candidates) and moves finished files in the project's Desktop folder to the Trash. Triggers on phrases like "wrap up the session", "wrap session", "save session everywhere", "save to worklog and vault", "worklog and vault", "save both", "do both", "log and save the session", "end-of-session save". For only the worklog use [[save-session-to-worklog]]; for only the wiki use [[save-to-vault]].
 ---
 
 # Wrap Session
@@ -19,26 +19,36 @@ invokes the skills that do each, in order, and reimplements none of them.
    right CLAUDE.md, then proposes skills for asks repeated across recent sessions and creates only
    the ones the user picks. This is what keeps learning from depending on the user remembering to
    run it.
-4. **Desktop cleanup** — move to the Trash the files and folders on `~/Desktop` and in the
-   project's Desktop folder (`desktopFolder` in its `~/.config/claudio/work-status.json` entry,
-   when set) that this session created whose job is done, so the Desktop doesn't grow forever. Go by the
-   conversation, not by file dates: a path qualifies only if a tool call in this
-   session wrote it, and its content has reached where it was going or is no longer
-   needed (screenshots or evidence uploaded to the Jira ticket or PR, a
-   `pr-description.md` that's now on the PR, a review file whose review is posted,
-   a QA recording attached, a session-status or standup file already read).
-   - **Keep**: anything the session didn't write (the user's own files and
-     screenshots), anything still in use (evidence for a ticket still in QA, a
-     `handoff-*.md`, which exists for the next session), worklogs,
-     `weekly-summaries/`, and `slack-drafts/` (its pane and the phone page own its
-     lifecycle). When unsure, keep it.
+4. **Cleanup** — move the files whose job is done to the Trash, so nothing piles up.
+   <!-- Copy of the Desktop-folder rule: canonical in work-status-setup "Step 6". Keep in sync. -->
+   The project's folder is the `desktopFolder` of its entry in
+   `~/.config/claudio/work-status.json` (the entry whose key is the working directory or its
+   closest parent).
+   - **The project's folder, when set**: go through everything in it, including what earlier
+     sessions left. Skip hidden files and its `keep/` folder.
+     - Named as these skills name things, with a ticket or PR (`ACME-12-screenshots/`,
+       `ACME-12-prod-evidence/`, `pr-review-88.md`, `handoff-ACME-12.md`): read that ticket's
+       or PR's status now, from the tracker or GitHub. Done, closed or merged: trash. Still
+       open: keep.
+     - Anything else a tool call in this session wrote: trash it once its content reached
+       where it was going or was read (an attached recording, a standup already given).
+     - Everything left over (an earlier session's or the user's own): never trash it unasked.
+       List it in the report with one question: which can go? Move what the user keeps into
+       the folder's `keep/`, so the next wrap doesn't ask about it again.
+   - **`~/Desktop` itself**: touch only what a tool call in this session wrote there. With a
+     project folder set, move what is still needed into that folder and trash the rest. Without
+     one, apply the rules above to those files only.
+   - **Always keep, whatever the rules above say**: a `handoff-*.md` this session wrote for
+     a session that hasn't started yet, worklogs, `weekly-summaries/`,
+     `slack-drafts/` (its pane and the phone page own its lifecycle), other projects'
+     folders, and a ticket or PR whose status you couldn't read.
    - Trash with `trash <paths>` (`/usr/bin/trash`, macOS 15+), else
      `mv <path> ~/.Trash/`. Never `rm`: the Trash keeps a wrong call recoverable.
 5. **Report** — one combined summary: the worklog file + item count, the day's
    `Open:` threads (the worklog skill writes them; say "nothing open" if none), the
    vault pages filed (or "nothing new to file"), the CLAUDE.md updates and skill
-   candidates (or "nothing to document"), then what went to the Trash (or "Desktop
-   already clean"). Don't repeat each sub-skill's full output.
+   candidates (or "nothing to document"), then what went to the Trash, what stays and why,
+   and the leftovers to ask about (or "already clean"). Don't repeat each sub-skill's full output.
 
 ## Notes
 
